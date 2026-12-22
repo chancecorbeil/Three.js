@@ -36,7 +36,7 @@ const gallery = {
     order: 'pre',
     handler(html, { filename }) {
       if (relative(root, filename) === 'index.html') {
-        const demos = findDemos().map(readDemo).sort((a, b) => b.date.localeCompare(a.date) || a.title.localeCompare(b.title));
+        const demos = findDemos().map(readDemo).sort((a, b) => b.date.localeCompare(a.date) || b.name.localeCompare(a.name, 'en', { numeric: true }));
         return html.replace('<!-- demos -->', () => demos.map(tile).join('\n        '));
       }
       return html
