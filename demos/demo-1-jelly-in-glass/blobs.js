@@ -1,8 +1,7 @@
-// Picks a set of blobs that together fill a glass shape.
+// Picks a set of blobs for a glass shape.
 
 import { SHAPES } from './container.js';
 
-const FILL = 0.74; // share of the space inside that the jelly takes up
 const VARIETY = 0.45; // how much sizes differ
 const KINDS = ['ball', 'gumdrop', 'cushion', 'ball', 'pill'];
 
@@ -24,19 +23,17 @@ function measure(wall) {
   return { volume: inside * cell ** 3, inradius: -deepest };
 }
 
+/** Blobs whose radii add up to the whole space inside; the physics scales them to the chosen fill. */
 export function createBlobs(shape, count) {
   const wall = SHAPES[shape];
   const { volume, inradius } = measure(wall);
 
   const sizes = Array.from({ length: count }, () => 1 + (Math.random() - 0.5) * VARIETY);
   const total = sizes.reduce((sum, s) => sum + (4 / 3) * Math.PI * s ** 3, 0);
-  const scale = Math.cbrt((FILL * volume) / total);
-
-  // Squeezed a little by a narrow shape, but not too much.
-  const radii = sizes.map((size) => Math.min(size * scale, inradius * 1.12));
+  const scale = Math.cbrt(volume / total);
 
   // Start points spread through the space: each is the best of many tries.
-  const margin = Math.min(inradius * 0.3, scale * 0.8);
+  const margin = Math.min(inradius * 0.3, scale * 0.7);
   const tries = Math.min(300, Math.ceil(9000 / count));
   const positions = [];
   const n = [0, 0, 0];
@@ -63,7 +60,9 @@ export function createBlobs(shape, count) {
 
   return positions.map((position, i) => ({
     shape: count === 1 ? 'ball' : KINDS[i % KINDS.length],
-    radius: radii[i],
+    radius: sizes[i] * scale,
+    // A narrow shape can squeeze a blob a little, but not too much.
+    maxRadius: inradius * 1.12,
     position,
   }));
 }

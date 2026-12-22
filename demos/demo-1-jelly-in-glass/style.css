@@ -6,8 +6,8 @@ canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
 
 #controls {
   position: fixed; left: 50%; bottom: max(12px, env(safe-area-inset-bottom)); translate: -50%;
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 26px;
-  box-sizing: border-box; width: max-content; max-width: calc(100% - 24px); padding: 6px 18px;
+  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 18px;
+  box-sizing: border-box; width: max-content; max-width: calc(100% - 24px); padding: 6px 14px;
   border-radius: 8px; background: var(--panel);
 }
 fieldset { display: flex; gap: 4px; margin: 0; padding: 0; border: 0; }
@@ -22,8 +22,9 @@ legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-pat
 .choice :focus-visible + * { outline: 3px dashed var(--ink); outline-offset: 3px; }
 
 #controls > label, .field { display: flex; align-items: center; gap: 10px; }
+output { min-width: 4ch; font-variant-numeric: tabular-nums; }
 #count { box-sizing: border-box; width: 58px; height: 30px; padding: 0 4px 0 8px; border: 1px solid rgb(22 24 29 / 0.35); border-radius: 6px; font: inherit; color: inherit; background: #fff; }
-#controls input[type='range'] { width: 110px; height: 28px; margin: 0; accent-color: var(--ink); }
+#controls input[type='range'] { width: 86px; height: 28px; margin: 0; accent-color: var(--ink); }
 
 #lights {
   position: fixed; top: max(12px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
