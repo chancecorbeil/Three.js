@@ -11,7 +11,7 @@ import {
 } from './shaders.js';
 import { RINGS } from './weave.js';
 
-const DETAIL = 72; // height map pixels per unit
+const DETAIL = 96; // height map pixels per unit
 const REACH = 2.15; // how far round the body the mesh goes from the top, in radians; the belly is never seen
 
 export class SnakeRenderer {
@@ -43,7 +43,8 @@ export class SnakeRenderer {
     const material = (vertex, fragment, defines = {}, uniforms = this.uniforms) =>
       new RawShaderMaterial({ glslVersion: GLSL3, vertexShader: vertex, fragmentShader: fragment, uniforms, defines });
     const above = { ...this.uniforms, viewProjection: { value: this.fromAbove } };
-    this.strands = strandGeometry();
+    this.strands = strandGeometry(RINGS * 2, 28);
+    this.strandsFromAbove = strandGeometry(RINGS, 18);
     this.heads = headGeometry();
     const head = { IS_HEAD: '' };
     const scene = (...meshes) => {
@@ -60,7 +61,7 @@ export class SnakeRenderer {
     const floor = new BufferGeometry();
     floor.setAttribute('position', new Float32BufferAttribute([-1, -1, 3, -1, -1, 3], 2));
     this.heightScene = scene(
-      [this.strands, material(vertexShader, heightShader, {}, above)],
+      [this.strandsFromAbove, material(vertexShader, heightShader, {}, above)],
       [this.heads, material(vertexShader, heightShader, head, above)],
     );
     this.scene = scene(
@@ -90,7 +91,7 @@ export class SnakeRenderer {
     uniforms.uHeads.value = weave.heads;
     uniforms.uSnakes.value = weave.quantity;
     uniforms.uTime.value = weave.time;
-    this.strands.instanceCount = weave.strands.length;
+    this.strands.instanceCount = this.strandsFromAbove.instanceCount = weave.strands.length;
     this.heads.instanceCount = weave.quantity;
 
     renderer.setClearColor(0, 1);
@@ -123,8 +124,8 @@ function grid(columns, rows, vertex, start = 0) {
   return { points, index };
 }
 
-function strandGeometry() {
-  const { points, index } = grid(RINGS - 1, 22, (x, y) => [x, (y * 2 - 1) * REACH]);
+function strandGeometry(along, around) {
+  const { points, index } = grid(along, around, (x, y) => [x, (y * 2 - 1) * REACH]);
   const geometry = new InstancedBufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(points.flat(), 2));
   geometry.setIndex(index);

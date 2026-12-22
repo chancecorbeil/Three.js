@@ -12,11 +12,14 @@ import { SLITHERS } from './slithers.js';
 export const MAX_SNAKES = 50;
 export const RINGS = 176; // points along each strand
 const TILT = 0.42; // radians the whole grid is turned by
-const LIFT = 0.3; // height of a snake passing over, depth of one passing under
-const GAP = 1; // between a tail and the next head
+// Height of a snake passing over and depth of one passing under. More than half
+// a body's height (bodyHeight in shaders.js), so crossing bodies do not cut into
+// each other.
+const LIFT = 0.4;
+const GAP = 1.35; // between a tail and the next head, longer than LOOK_AHEAD so the tail is clear
 const MARGIN = 0.8; // how far past the view strands must reach
 const HEAD_MARGIN = 2.3; // and at the end they leave by, so the head is out too
-const LOOK_AHEAD = 1.7; // how early a head picks over or under
+const LOOK_AHEAD = 1.25; // how early a head picks over or under
 const MORPH = 1.6; // seconds from one slither to another
 
 const cosT = Math.cos(TILT);
@@ -228,7 +231,7 @@ export class Weave {
         const tx = data[b] - data[a];
         const ty = data[b + 1] - data[a + 1];
         const spacing = (Math.abs(tx * across[i * 2 + 1] - ty * across[i * 2]) / Math.hypot(tx, ty)) * 10;
-        data[(index * RINGS + i) * 4 + 3] = Math.min(0.72, Math.max(0.34, 0.12 + 0.46 * spacing));
+        data[(index * RINGS + i) * 4 + 3] = Math.min(0.64, Math.max(0.27, 0.53 * spacing));
       }
     });
     this.paths.needsUpdate = true;

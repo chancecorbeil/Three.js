@@ -7,6 +7,8 @@ Snakes weave over and under each other until the whole screen is skin. Sliders s
 - `skins.js` holds the patterns' names and colours, and gives each snake its own mix.
 - `shaders.js` draws the bodies, heads, scales, patterns and light. Every scale has its own shade, tilt and shine.
 - `render.js` builds the meshes and draws each frame: a height map from above, the shade it casts, then the picture.
+
+Crossing bodies pass over each other without cutting in, because `LIFT` in `weave.js` keeps them further apart than `bodyHeight()` in `shaders.js` is tall. Change the two together.
 - `shared/resolution.js` lowers the drawing resolution when frames are slow.
 
 The amount of drawing hardly depends on the number of snakes: more snakes means the same bodies, shared out differently.
