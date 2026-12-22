@@ -5,18 +5,27 @@
 
 import { IcosahedronGeometry } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
-import { innerWall } from './container.js';
 
 const SUBSTEPS = 8;
 const GRAVITY = 5.5;
 const WALL_FRICTION = 0.55;
 const SKIN_FRICTION = 0.15;
 const MAX_SPEED = 10;
-const START_SCALE = 0.3;
+const START_SCALE = 0.08;
 const SWELL_TIME = 1.1;
+export const SHRINK_TIME = 0.4;
 
 const GRID_HALF = 2;
 const smooth = (t) => t * t * (3 - 2 * t);
+
+const skins = new Map();
+
+/** More blobs means smaller ones, which need fewer particles each. */
+function skinFor(count) {
+  const detail = count <= 9 ? 5 : count <= 13 ? 4 : 3;
+  if (!skins.has(detail)) skins.set(detail, buildSkin(detail));
+  return skins.get(detail);
+}
 
 function buildSkin(detail) {
   const source = new IcosahedronGeometry(1, detail);
@@ -41,8 +50,6 @@ function buildSkin(detail) {
   }
   return { points, triangles, edges: [...edges.values()], count };
 }
-
-export const skin = buildSkin(5);
 
 /** Rest shapes: a ball, a cushion, a pill and a gumdrop. */
 const SHAPES = {
@@ -70,9 +77,16 @@ function volumeOf(x, offset, triangles) {
 }
 
 export class SoftBodies {
-  /** @param blobs [{ shape, radius, position: [x, y, z] }] */
-  constructor(blobs) {
-    const n = skin.count;
+  /**
+   * @param blobs [{ shape, radius, position: [x, y, z] }], positions in the container's own frame
+   * @param container the glass they are in
+   * @param rotation the container's orientation, a local-to-world matrix row by row; turned in place
+   */
+  constructor(blobs, container, rotation) {
+    this.skin = skinFor(blobs.length);
+    this.container = container;
+    this.rotation = rotation;
+    const n = this.skin.count;
     this.total = blobs.length * n;
     this.x = new Float64Array(this.total * 3);
     this.prev = new Float64Array(this.total * 3);
@@ -80,11 +94,10 @@ export class SoftBodies {
     this.gradient = new Float64Array(n * 3);
     this.radius = new Float64Array(this.total);
 
-    // The cube's orientation (rows of the local-to-world matrix) and spin.
-    this.rotation = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
     this.spin = [0, 0, 0];
     this.softness = 0.5;
     this.time = 0;
+    this.shrinkingSince = null;
 
     this.bodies = blobs.map((blob, i) => this.#createBody(blob, i));
 
@@ -97,8 +110,10 @@ export class SoftBodies {
     this.pairCount = 0;
   }
 
-  #createBody({ shape, radius, position }, index) {
+  #createBody({ shape, radius, position: [px, py, pz] }, index) {
+    const { skin, rotation: r } = this;
     const n = skin.count;
+    const position = [0, 3, 6].map((k) => r[k] * px + r[k + 1] * py + r[k + 2] * pz);
     const rest = new Float64Array(n * 3);
     for (let i = 0; i < n; i++) {
       const p = SHAPES[shape](Array.from(skin.points.subarray(i * 3, i * 3 + 3)));
@@ -137,11 +152,18 @@ export class SoftBodies {
       linkB: Int32Array.from(links, (l) => (start + l.b) * 3),
       linkLength: Float64Array.from(links, (l) => l.length),
       stretchCount: stretch.length,
-      delay: index * 0.07,
+      delay: (index / this.total) * n * 0.4,
       scale: START_SCALE,
       orientation: [0, 0, 0, 1],
       matrix: new Float64Array(9),
     };
+  }
+
+  /** Shrink every blob away, over SHRINK_TIME. */
+  shrink() {
+    if (this.shrinkingSince !== null) return;
+    this.shrinkingSince = this.time;
+    for (const body of this.bodies) body.fullScale = body.scale;
   }
 
   /** Advance by one frame of `dt` seconds. */
@@ -149,14 +171,19 @@ export class SoftBodies {
     const h = dt / SUBSTEPS;
     this.time += dt;
     for (const body of this.bodies) {
-      const t = Math.min(1, Math.max(0, (this.time - body.delay) / SWELL_TIME));
-      body.scale = START_SCALE + (1 - START_SCALE) * smooth(t);
-      this.radius.fill(body.particleRadius * body.scale, body.start, body.start + skin.count);
+      if (this.shrinkingSince === null) {
+        const t = Math.min(1, Math.max(0, (this.time - body.delay) / SWELL_TIME));
+        body.scale = START_SCALE + (1 - START_SCALE) * smooth(t);
+      } else {
+        const t = Math.min(1, (this.time - this.shrinkingSince) / SHRINK_TIME);
+        body.scale = body.fullScale + (START_SCALE - body.fullScale) * smooth(t);
+      }
+      this.radius.fill(body.particleRadius * body.scale, body.start, body.start + this.skin.count);
     }
 
     this.#findPairs();
     for (let s = 0; s < SUBSTEPS; s++) {
-      this.#turnCube(h);
+      this.#turnContainer(h);
       this.#predict(h);
       for (const body of this.bodies) {
         this.#solveLinks(body, h);
@@ -170,7 +197,7 @@ export class SoftBodies {
     for (const body of this.bodies) this.#dampWobble(body, dt);
   }
 
-  #turnCube(h) {
+  #turnContainer(h) {
     const r = this.rotation;
     const [wx, wy, wz] = this.spin;
     const speed = Math.hypot(wx, wy, wz);
@@ -240,7 +267,7 @@ export class SoftBodies {
 
   #solveVolume(body) {
     const { x, gradient: g } = this;
-    const { triangles } = skin;
+    const { triangles } = this.skin;
     const o = body.start * 3;
     g.fill(0);
     let volume = 0;
@@ -269,7 +296,7 @@ export class SoftBodies {
     const { x } = this;
     const { rest, matrix: m, orientation: q, scale } = body;
     const o = body.start * 3;
-    const n = skin.count;
+    const n = this.skin.count;
     let cx = 0, cy = 0, cz = 0;
     for (let i = 0; i < n * 3; i += 3) {
       cx += x[o + i]; cy += x[o + i + 1]; cz += x[o + i + 2];
@@ -327,7 +354,7 @@ export class SoftBodies {
   /** Once a frame, list particles of different blobs that are close enough to meet. */
   #findPairs() {
     const { x, cellStart, cellItems, cellOf, gridSize: g, cell, total } = this;
-    const n = skin.count;
+    const n = this.skin.count;
     const index = (value) => Math.min(g - 1, Math.max(0, Math.floor((value + GRID_HALF) / cell)));
     cellStart.fill(0);
     for (let i = 0; i < total; i++) {
@@ -388,14 +415,14 @@ export class SoftBodies {
   }
 
   #solveWalls(h) {
-    const { x, prev, rotation: r, radius, total } = this;
+    const { x, prev, rotation: r, radius, total, container } = this;
     const [wx, wy, wz] = this.spin;
     const n = [0, 0, 0];
     for (let p = 0; p < total; p++) {
       const i = p * 3;
       const px = x[i], py = x[i + 1], pz = x[i + 2];
       const depth =
-        innerWall(
+        container.wall(
           r[0] * px + r[3] * py + r[6] * pz,
           r[1] * px + r[4] * py + r[7] * pz,
           r[2] * px + r[5] * py + r[8] * pz,
@@ -438,7 +465,7 @@ export class SoftBodies {
 
   /** Calm the jiggle without slowing the blob's own travel. */
   #dampWobble(body, dt) {
-    const { v } = this;
+    const { v, skin } = this;
     const from = body.start * 3;
     const to = from + skin.count * 3;
     let mx = 0, my = 0, mz = 0;
