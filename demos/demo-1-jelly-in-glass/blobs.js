@@ -32,21 +32,30 @@ export function createBlobs(shape, count) {
   const total = sizes.reduce((sum, s) => sum + (4 / 3) * Math.PI * s ** 3, 0);
   const scale = Math.cbrt((FILL * volume) / total);
 
+  // Squeezed a little by a narrow shape, but not too much.
+  const radii = sizes.map((size) => Math.min(size * scale, inradius * 1.12));
+
   // Start points spread through the space: each is the best of many tries.
+  const margin = Math.min(inradius * 0.3, scale * 0.8);
+  const tries = Math.min(300, Math.ceil(9000 / count));
   const positions = [];
   const n = [0, 0, 0];
   const random = () => (Math.random() * 2 - 1) * REACH;
   while (positions.length < count) {
-    let best;
-    let bestRoom = -Infinity;
-    for (let tries = 0; tries < 300; tries++) {
-      const p = [random(), random(), random()];
-      const toWall = -wall(...p, n);
-      if (toWall < inradius * 0.3) continue;
-      const room = Math.min(2 * toWall, ...positions.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2])));
+    let best = null;
+    let bestRoom = 0;
+    for (let t = 0; t < tries; t++) {
+      const x = random(), y = random(), z = random();
+      const toWall = -wall(x, y, z, n);
+      if (toWall < margin) continue;
+      let room = 4 * toWall * toWall;
+      for (const q of positions) {
+        room = Math.min(room, (x - q[0]) ** 2 + (y - q[1]) ** 2 + (z - q[2]) ** 2);
+        if (room <= bestRoom) break;
+      }
       if (room > bestRoom) {
         bestRoom = room;
-        best = p;
+        best = [x, y, z];
       }
     }
     if (best) positions.push(best);
@@ -54,8 +63,7 @@ export function createBlobs(shape, count) {
 
   return positions.map((position, i) => ({
     shape: count === 1 ? 'ball' : KINDS[i % KINDS.length],
-    // Squeezed a little by a narrow shape, but not too much.
-    radius: Math.min(sizes[i] * scale, inradius * 1.12),
+    radius: radii[i],
     position,
   }));
 }

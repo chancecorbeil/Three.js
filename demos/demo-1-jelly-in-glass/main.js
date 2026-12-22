@@ -107,15 +107,19 @@ function start() {
   fill();
   let last = 0;
   let owed = 0;
+  let cost = 0; // recent time one physics step takes, in seconds
   renderer.setAnimationLoop((now) => {
     // After a pause or a slow frame, carry on rather than catch up.
-    owed = Math.min(owed + (now - last) / 1000, 2 * STEP);
+    // If the physics can't keep up, it runs in slow motion, not in jerks.
+    owed = Math.min(owed + (now - last) / 1000, cost > 0.6 * STEP ? STEP : 2 * STEP);
     last = now;
     while (owed >= STEP) {
       advanceChange(STEP);
       lights.update(STEP);
       bodies.spin = turn.spin(STEP);
+      const began = performance.now();
       bodies.step(STEP);
+      cost += ((performance.now() - began) / 1000 - cost) * 0.1;
       owed -= STEP;
     }
     surface.update(bodies.x);
@@ -125,6 +129,9 @@ function start() {
 
 /** Wires each control to its entry in `chosen`, then calls `on[name]()`. */
 function bindControls(chosen, on) {
+  // Enter in the number box must not reload the page.
+  document.querySelector('#controls').addEventListener('submit', (e) => e.preventDefault());
+
   const icons = document.querySelector('#shape-icons').content;
   const choices = (name, options, mark) => {
     for (const option of options) {
@@ -151,19 +158,43 @@ function bindControls(chosen, on) {
   });
   choices('shape', SHAPE_NAMES, (option) => icons.querySelector(`[data-shape="${option}"]`).cloneNode(true));
 
-  for (const name of ['count', 'softness', 'frost']) {
+  for (const name of ['softness', 'frost']) {
     const input = document.querySelector(`#${name}`);
-    const output = document.querySelector(`output[for="${name}"]`);
-    const read = () => {
-      chosen[name] = input.valueAsNumber;
-      if (output) output.value = input.value;
-    };
-    read();
+    chosen[name] = input.valueAsNumber;
     input.addEventListener('input', () => {
-      read();
+      chosen[name] = input.valueAsNumber;
       on[name]();
     });
   }
+
+  // The slider is finer at the low end, where each ball matters more. The
+  // number beside it can be typed too.
+  const count = document.querySelector('#count');
+  const slider = document.querySelector('#count-slider');
+  const range = Number(count.max) - 1;
+  const setCount = (value) => {
+    const whole = Math.round(Math.min(range + 1, Math.max(1, value)));
+    if (whole === chosen.count) return;
+    chosen.count = whole;
+    on.count();
+  };
+  const showCount = () => {
+    count.value = chosen.count;
+    slider.value = Math.sqrt((chosen.count - 1) / range);
+    slider.setAttribute('aria-valuetext', String(chosen.count));
+  };
+  slider.addEventListener('input', () => {
+    setCount(1 + range * slider.valueAsNumber ** 2);
+    count.value = chosen.count;
+    slider.setAttribute('aria-valuetext', String(chosen.count));
+  });
+  count.addEventListener('input', () => {
+    if (!Number.isFinite(count.valueAsNumber)) return;
+    setCount(count.valueAsNumber);
+    slider.value = Math.sqrt((chosen.count - 1) / range);
+  });
+  count.addEventListener('change', showCount);
+  showCount();
 }
 
 /** One row per light: on or off, colour, brightness. */
