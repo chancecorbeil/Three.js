@@ -2,7 +2,7 @@
 // of its own. The patterns are drawn in shaders.js, in this order.
 
 import { Color, DataTexture, FloatType, RGBAFormat } from 'three';
-import { randomizer } from './random.js';
+import { randomizer } from '../../shared/random.js';
 import { MAX_SNAKES } from './weave.js';
 
 // Colours: main, marking, outline, pale.
