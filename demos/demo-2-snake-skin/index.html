@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Snake skin</title>
+    <meta name="description" content="Snakes weave over and under each other until all you can see is skin." />
+    <meta name="date" content="2026-12-22" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="view" tabindex="0" aria-label="Snakes weaving over and under each other. Drag or use the arrow keys to tilt the view, scroll to zoom in, click a snake to change its skin."></canvas>
+    <p id="message" role="alert" hidden></p>
+    <form id="controls" aria-label="Snakes">
+      <label for="quantity">Snakes</label>
+      <input id="quantity" type="range" min="1" max="50" value="14" /><output for="quantity"></output>
+      <label for="pattern">Pattern</label>
+      <input id="pattern" type="range" min="0" max="8" value="0" /><output for="pattern"></output>
+      <label for="scales">Scales across</label>
+      <input id="scales" type="range" min="5" max="40" value="15" /><output for="scales"></output>
+      <label for="slither">Slither</label>
+      <input id="slither" type="range" min="0" max="5" value="1" /><output for="slither"></output>
+      <button id="new" type="button">New skins</button>
+    </form>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

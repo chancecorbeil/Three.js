@@ -3,7 +3,7 @@ import { SHAPE_NAMES } from './container.js';
 import { Lights } from './lights.js';
 import { PALETTES } from './palettes.js';
 import { JellyRenderer } from './render.js';
-import { AdaptiveResolution } from './resolution.js';
+import { AdaptiveResolution } from '../../shared/resolution.js';
 import { BlobMesh } from './surface.js';
 
 const STEP = 1 / 60;

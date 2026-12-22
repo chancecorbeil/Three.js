@@ -33,6 +33,8 @@ The studio lives in `shared/`, and nothing uses it unless a demo imports it:
 - `glsl.js` has the same studio as a shader function, plus blur and colour finishing, for demos that draw with their own shaders.
 - `fullscreen.js` runs a shader over the whole screen or into a texture.
 
+`shared/resolution.js` is separate from the studio: it lowers a demo's drawing resolution when frames are slow.
+
 ## Publishing
 
 Every push to `main` builds the gallery and publishes it with GitHub Pages (`.github/workflows/pages.yml`). This needs **Settings > Pages > Source** set to **GitHub Actions** once.
