@@ -1,0 +1,25 @@
+:root { --ink: #16181d; --panel: rgb(255 255 255 / 0.86); }
+html, body { height: 100%; margin: 0; overflow: hidden; background: #0b2320; color: var(--ink); font: 14px/1.3 system-ui, sans-serif; }
+canvas { display: block; width: 100%; height: 100%; cursor: pointer; touch-action: none; outline: none; }
+canvas:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+
+#controls {
+  position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: auto 120px 6.6em; align-items: center; gap: 2px 12px;
+  padding: 10px 14px; border-radius: 8px; background: var(--panel);
+}
+#controls[hidden], #message[hidden] { display: none; }
+#controls input { width: 100%; height: 28px; margin: 0; accent-color: var(--ink); }
+#controls button {
+  grid-column: 1 / -1; height: 34px; margin-top: 6px; border: 0; border-radius: 6px;
+  background: var(--ink); color: #fff; font: inherit; font-weight: 500; cursor: pointer;
+}
+#controls button:hover { background: #343841; }
+#controls :focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+output { font-variant-numeric: tabular-nums; }
+
+#message { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; font-size: 18px; color: #fff; }
+
+@media (max-width: 480px) {
+  #controls { left: 12px; right: 12px; grid-template-columns: auto 1fr 6.6em; }
+}

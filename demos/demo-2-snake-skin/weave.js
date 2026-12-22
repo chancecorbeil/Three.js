@@ -7,7 +7,7 @@
 
 import { DataTexture, FloatType, RGBAFormat } from 'three';
 import { Contact, FLATNESS, GIRTH } from './contact.js';
-import { randomizer } from './random.js';
+import { randomizer } from '../../shared/random.js';
 import { SLITHERS } from './slithers.js';
 
 export const MAX_SNAKES = 50;

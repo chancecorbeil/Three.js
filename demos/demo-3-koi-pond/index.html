@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Koi pond</title>
+    <meta name="description" content="Koi of twelve varieties glide under rippling water. Click to feed them." />
+    <meta name="date" content="2026-12-22" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="view" tabindex="0" aria-label="A koi pond seen from above. Move across the water to ripple it, click or press Enter to feed the koi, scroll to zoom in, use the arrow keys to look around when zoomed."></canvas>
+    <p id="message" role="alert" hidden></p>
+    <form id="controls" aria-label="Pond">
+      <label for="quantity">Koi</label>
+      <input id="quantity" type="range" min="1" max="40" value="16" /><output for="quantity"></output>
+      <label for="variety">Variety</label>
+      <input id="variety" type="range" min="0" max="12" value="0" /><output for="variety"></output>
+      <label for="water">Water</label>
+      <input id="water" type="range" min="0" max="5" value="1" /><output for="water"></output>
+      <label for="pads">Lily pads</label>
+      <input id="pads" type="range" min="0" max="30" value="13" /><output for="pads"></output>
+      <button id="new" type="button">New koi</button>
+    </form>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
