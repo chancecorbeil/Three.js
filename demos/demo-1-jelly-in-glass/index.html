@@ -18,6 +18,17 @@
       <label>Softness <input id="softness" type="range" min="0" max="1" step="0.01" value="0.55" /></label>
       <label>Frost <input id="frost" type="range" min="0" max="0.4" step="0.005" value="0.12" /></label>
     </form>
+    <details id="lights">
+      <summary>Lights</summary>
+      <ul id="light-rows"></ul>
+    </details>
+    <template id="light-row">
+      <li>
+        <label class="light"><input type="checkbox" /><span class="name"></span></label>
+        <input type="color" />
+        <input type="range" min="0" max="2" step="0.05" />
+      </li>
+    </template>
     <template id="shape-icons">
       <svg data-shape="Cube" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" /></svg>
       <svg data-shape="Sphere" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /></svg>

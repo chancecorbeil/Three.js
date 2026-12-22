@@ -3,11 +3,8 @@
 /** Direction from the scene to the key light, for JS and GLSL alike. */
 export const KEY_DIRECTION = [-0.465, 0.797, 0.3853];
 
-/** A small photo studio: a warm-white room, one big softbox and a strip light. */
-export const studioGLSL = /* glsl */ `
-const vec3 KEY_DIR = vec3(${KEY_DIRECTION.join(', ')});
-const vec3 FLOOR_COLOR = vec3(0.80, 0.765, 0.74);
-
+/** A soft-edged rectangle of light in direction `center`, as seen in direction `dir`. */
+export const softboxGLSL = /* glsl */ `
 float softbox(vec3 dir, vec3 center, vec2 size, float soft) {
   vec3 right = normalize(cross(vec3(0.0, 1.0, 0.0), center));
   vec3 up = cross(center, right);
@@ -16,6 +13,14 @@ float softbox(vec3 dir, vec3 center, vec2 size, float soft) {
   float d = length(max(p, 0.0)) + min(max(p.x, p.y), 0.0);
   return facing > 0.0 ? smoothstep(soft, -soft, d) : 0.0;
 }
+`;
+
+/** A small photo studio: a warm-white room, one big softbox and a strip light. */
+export const studioGLSL = /* glsl */ `
+const vec3 KEY_DIR = vec3(${KEY_DIRECTION.join(', ')});
+const vec3 FLOOR_COLOR = vec3(0.80, 0.765, 0.74);
+
+${softboxGLSL}
 
 vec3 studio(vec3 dir) {
   vec3 room = mix(FLOOR_COLOR * 0.62, vec3(0.90, 0.89, 0.88), smoothstep(-0.25, 0.7, dir.y));

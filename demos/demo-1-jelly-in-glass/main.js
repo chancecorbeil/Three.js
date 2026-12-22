@@ -1,6 +1,7 @@
 import { Color, Matrix4, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
 import { createBlobs } from './blobs.js';
 import { Container, SHAPE_NAMES } from './container.js';
+import { Lights } from './lights.js';
 import { PALETTES } from './palettes.js';
 import { SHRINK_TIME, SoftBodies } from './physics.js';
 import { JellyRenderer } from './render.js';
@@ -14,7 +15,8 @@ function start() {
   const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('Float render targets are not supported');
 
-  const view = new JellyRenderer(renderer);
+  const lights = new Lights();
+  const view = new JellyRenderer(renderer, lights);
   // Begin a little turned, so the cube shows three faces.
   const rotation = Float64Array.from(
     new Matrix4().makeRotationY(0.62).transpose().elements.filter((_, i) => i % 4 < 3 && i < 12),
@@ -94,6 +96,8 @@ function start() {
     frost: () => (view.look.uFrost.value = chosen.frost),
   });
 
+  bindLights(lights.settings);
+
   const turn = bindTurning(camera, (factor) => {
     zoom = Math.min(1.8, Math.max(0.6, zoom * factor));
     placeCamera();
@@ -109,6 +113,7 @@ function start() {
     last = now;
     while (owed >= STEP) {
       advanceChange(STEP);
+      lights.update(STEP);
       bodies.spin = turn.spin(STEP);
       bodies.step(STEP);
       owed -= STEP;
@@ -159,6 +164,37 @@ function bindControls(chosen, on) {
       on[name]();
     });
   }
+}
+
+/** One row per light: on or off, colour, brightness. */
+function bindLights(settings) {
+  const rows = document.querySelector('#light-rows');
+  const row = document.querySelector('#light-row').content;
+  for (const light of settings) {
+    const item = row.cloneNode(true);
+    const [on, color, brightness] = item.querySelectorAll('input');
+    item.querySelector('.name').textContent = light.name;
+    on.checked = light.on;
+    color.value = light.color;
+    color.setAttribute('aria-label', `${light.name} light colour`);
+    brightness.value = light.brightness;
+    brightness.setAttribute('aria-label', `${light.name} light brightness`);
+
+    const switchOn = () => (light.on = on.checked = true);
+    on.addEventListener('change', () => (light.on = on.checked));
+    // Changing a light that is off is a sign you want to see it.
+    color.addEventListener('input', () => {
+      light.color = color.value;
+      switchOn();
+    });
+    brightness.addEventListener('input', () => {
+      light.brightness = brightness.valueAsNumber;
+      switchOn();
+    });
+    rows.append(item);
+  }
+  // Leave the view clear on small screens.
+  document.querySelector('#lights').open = innerWidth >= 800;
 }
 
 /** Drag, arrow keys and a slow idle tumble, all as one spin in radians per second. */
@@ -245,5 +281,5 @@ try {
   const message = document.querySelector('#message');
   message.textContent = 'This demo needs WebGL 2 with float textures, which this browser did not provide.';
   message.hidden = false;
-  document.querySelector('#controls').hidden = true;
+  for (const id of ['#controls', '#lights']) document.querySelector(id).hidden = true;
 }

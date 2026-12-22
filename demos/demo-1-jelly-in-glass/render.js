@@ -3,7 +3,7 @@
 //   depth     light soaked up along each eye ray: back faces add their
 //             distance, front faces subtract it, so what is left is the
 //             length of jelly crossed, in any draw order
-//   shadow    the same trick seen from the light, for the coloured shadow
+//   shadows   the same trick seen from each light, for coloured shadows
 //   backdrop  floor, shadow, and the far walls of the glass
 //   jelly     the inside of the glass, with how far behind the glass it sits
 //   glass     front walls, blurring the inside by that distance
@@ -14,12 +14,12 @@ import {
   OrthographicCamera, RawShaderMaterial, Scene, Vector2, Vector3, WebGLRenderTarget,
 } from 'three';
 import { FullscreenPass } from '../../shared/fullscreen.js';
-import { KEY_DIRECTION, blurGLSL, finishGLSL, studioGLSL } from '../../shared/glsl.js';
+import { blurGLSL, finishGLSL } from '../../shared/glsl.js';
 import { SHAPE_NAMES, containerGLSL } from './container.js';
+import { DIRECTIONS, lightsGLSL } from './lights.js';
 
 const SHADOW_SIZE = 512;
 const SHADOW_REACH = 2.1;
-const KEY_DIR = new Vector3(...KEY_DIRECTION).normalize();
 
 const jellyVertex = /* glsl */ `
   uniform mat4 uViewProjection;
@@ -42,7 +42,7 @@ const sceneGLSL = /* glsl */ `
   uniform mat3 uTurn;
   uniform vec2 uResolution;
   uniform float uPixel; // size of a pixel at distance 1
-  ${studioGLSL}
+  ${lightsGLSL}
   ${containerGLSL}
 
   const float FLOOR_Y = -2.15;
@@ -79,12 +79,14 @@ const sceneGLSL = /* glsl */ `
 const backdropFragment = /* glsl */ `
   ${sceneGLSL}
   ${blurGLSL}
-  uniform sampler2D uShadow;
-  uniform mat4 uLight;
+  ${DIRECTIONS.map((_, i) => `uniform sampler2D uShadow${i};`).join('\n  ')}
+  uniform mat4 uLightMatrix[PANELS];
 
-  float glassShadow(vec3 p) {
+  float glassShadow(vec3 p, vec3 light) {
+    // Rays that pass well clear of the glass are fully lit.
+    if (length(p - light * dot(p, light)) > BOUND + 0.6) return 1.0;
     // March toward the light, remembering the narrowest miss.
-    vec3 ro = p * uTurn, rd = KEY_DIR * uTurn;
+    vec3 ro = p * uTurn, rd = light * uTurn;
     float b = dot(ro, rd);
     float t = max(-b - 2.0, 0.0), open = 1.0;
     for (int i = 0; i < 40; i++) {
@@ -95,25 +97,33 @@ const backdropFragment = /* glsl */ `
     return smoothstep(0.0, 1.0, clamp(open, 0.0, 1.0));
   }
 
-  vec3 backdrop(vec3 ro, vec3 rd) {
-    vec3 far = FLOOR_COLOR * 0.97;
-    if (rd.y > -0.02) return far;
-    vec3 p = ro + rd * (FLOOR_Y - ro.y) / rd.y;
-    float away = length(p.xz);
+  /** Light from one panel reaching the floor at \`p\`, after the jelly and glass in its way. */
+  vec3 panelOnFloor(int i, sampler2D shadow, vec3 p) {
+    if (uPanels[i] == vec3(0.0)) return vec3(0.0);
     vec3 light = vec3(1.0);
-    vec3 s = (uLight * vec4(p, 1.0)).xyz * 0.5 + 0.5;
+    vec3 s = (uLightMatrix[i] * vec4(p, 1.0)).xyz * 0.5 + 0.5;
     if (all(greaterThan(s.xy, vec2(0.0))) && all(lessThan(s.xy, vec2(1.0)))) {
-      vec4 soaked = max(blurred(uShadow, s.xy, 20.0), 0.0);
-      float glass = 1.0 - glassShadow(p);
+      vec4 soaked = max(blurred(shadow, s.xy, 20.0), 0.0);
       // Milky jelly sends some light back, and what passes takes its colour.
       vec3 through = exp(-soaked.rgb * 0.5) * exp(-soaked.a * 0.12);
-      light = through;
-      light *= 1.0 - 0.24 * glass;
+      light = through * (0.76 + 0.24 * glassShadow(p, PANEL_DIR[i]));
       light += 0.22 * through * smoothstep(0.2, 1.4, soaked.a);
     }
+    // The top light covers the whole floor; the others make a pool.
+    float pool = i == 0 ? 1.0 : 0.2 + 0.9 * exp(-dot(p.xz, p.xz) * 0.045);
+    return uPanels[i] * light * pool * PANEL_ON_FLOOR;
+  }
+
+  vec3 backdrop(vec3 ro, vec3 rd) {
+    vec3 far = uRoom * 0.31 + uPanels[0] * 0.55;
+    for (int i = 1; i < PANELS; i++) far += uPanels[i] * 0.16;
+    far *= FLOOR_COLOR;
+    if (rd.y > -0.02) return far;
+    vec3 p = ro + rd * (FLOOR_Y - ro.y) / rd.y;
     float under = 1.0 - 0.20 * exp(-dot(p.xz, p.xz) * 0.35);
-    vec3 lit = FLOOR_COLOR * (0.36 * under + 0.74 * light);
-    return mix(lit, far, smoothstep(3.5, 13.0, away));
+    vec3 light = uRoom * ROOM_ON_FLOOR * under;
+    ${DIRECTIONS.map((_, i) => `light += panelOnFloor(${i}, uShadow${i}, p);`).join('\n    ')}
+    return mix(FLOOR_COLOR * light, far, smoothstep(3.5, 13.0, length(p.xz)));
   }
 
   void main() {
@@ -173,10 +183,19 @@ const jellyFragment = /* glsl */ `
     // Milk: light that scatters inside and comes back in the jelly's colour.
     vec3 perUnit = soaked.rgb / max(thick, 1e-3);
     vec3 own = exp(-perUnit * 0.8);
-    float wrap = 0.5 + 0.5 * dot(n, KEY_DIR);
-    vec3 glow = own * (0.34 + 0.95 * wrap * wrap);
-    // Light arriving from behind lights up the thin edges.
-    glow += own * own * 0.35 * pow(1.0 - max(dot(n, -rd), 0.0), 2.0);
+    // A little plain white in the milk, so a light always leaves some of its
+    // own colour, even on jelly of the opposite colour.
+    vec3 milk = own * 0.93 + 0.07;
+    vec3 glow = milk * 0.34 * uAmbient;
+    float edge = pow(1.0 - max(dot(n, -rd), 0.0), 2.0);
+    for (int i = 0; i < PANELS; i++) {
+      float wrap = 0.5 + 0.5 * dot(n, PANEL_DIR[i]);
+      float behindIt = 0.5 + 0.5 * dot(rd, PANEL_DIR[i]);
+      glow += uPanels[i] * milk * 0.85 * wrap * wrap;
+      // Light from behind comes through the jelly, most of all at thin edges.
+      glow += uPanels[i] * own * exp(-soaked.rgb * 0.35) * behindIt * behindIt * behindIt * (0.8 + edge);
+    }
+    glow += own * own * 0.3 * edge * uAmbient;
     color = mix(color, glow, (1.0 - exp(-uMilk * thick)) * cover);
 
     color += (studio(reflect(rd, n)) - color) * fresnel(dot(n, -rd)) * 0.75 * cover;
@@ -222,7 +241,7 @@ const glassFragment = /* glsl */ `
       float radius = uFrost * distance_ * pixelsPerUnit;
       vec3 inside = blurred(uJelly, vUv, radius).rgb;
       // Haze in the glass itself.
-      inside = mix(inside, vec3(0.93, 0.915, 0.90), min(uFrost, 0.3) * (0.12 + 0.40 * min(distance_, 1.0)));
+      inside = mix(inside, vec3(0.93, 0.915, 0.90) * uAmbient, min(uFrost, 0.3) * (0.12 + 0.40 * min(distance_, 1.0)));
 
       // The rim is a long path through solid glass, so it bends like a lens
       // and picks up a wide glow from the jelly beside it.
@@ -247,7 +266,7 @@ const glassFragment = /* glsl */ `
   }`;
 
 export class JellyRenderer {
-  constructor(renderer) {
+  constructor(renderer, lights) {
     this.renderer = renderer;
     renderer.autoClear = false;
 
@@ -259,15 +278,20 @@ export class JellyRenderer {
     this.depth = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthBuffer: false });
     this.backdrop = new WebGLRenderTarget(1, 1, blurable);
     this.jelly = new WebGLRenderTarget(1, 1, blurable);
-    this.shadow = new WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, blurable);
 
-    this.light = new OrthographicCamera(-SHADOW_REACH, SHADOW_REACH, SHADOW_REACH, -SHADOW_REACH, 1, 9);
-    this.light.position.copy(KEY_DIR).multiplyScalar(5);
-    this.light.lookAt(0, 0, 0);
-    this.light.updateMatrixWorld();
-    this.lightMatrix = new Matrix4().multiplyMatrices(this.light.projectionMatrix, this.light.matrixWorldInverse);
+    const { projectionMatrix } = new OrthographicCamera(-SHADOW_REACH, SHADOW_REACH, SHADOW_REACH, -SHADOW_REACH, 1, 9);
+    this.shadows = DIRECTIONS.map((direction) => {
+      const from = direction.clone().multiplyScalar(5);
+      const toLight = new Matrix4().lookAt(from, new Vector3(), new Vector3(0, 1, 0)).setPosition(from).invert();
+      return {
+        direction,
+        matrix: toLight.premultiply(projectionMatrix),
+        target: new WebGLRenderTarget(SHADOW_SIZE, SHADOW_SIZE, blurable),
+      };
+    });
 
     const view = {
+      ...lights.uniforms,
       uEye: { value: new Vector3() },
       uInverseViewProjection: { value: new Matrix4() },
       uTurn: { value: new Matrix3() },
@@ -278,6 +302,7 @@ export class JellyRenderer {
       uBlend: { value: 1 },
     };
     this.view = view;
+    this.lights = lights;
     this.viewProjection = { value: new Matrix4() };
     this.look = { uFrost: { value: 0.12 }, uMilk: { value: 1 } };
 
@@ -321,20 +346,24 @@ export class JellyRenderer {
           }`,
       });
     const depthMaterial = thickness(this.viewProjection, 'distance(vPosition, uEye) - length(uEye)', { uEye: view.uEye });
-    const shadowMaterial = thickness({ value: this.lightMatrix }, '-dot(vPosition, normalize(uEye))', {
-      uEye: { value: this.light.position },
-    });
 
-    [this.surfaceScene, this.depthScene, this.shadowScene] = [surfaceMaterial, depthMaterial, shadowMaterial].map((material) => {
+    const sceneWith = (material) => {
       const mesh = new Mesh(undefined, material);
       mesh.frustumCulled = false;
       return new Scene().add(mesh);
-    });
+    };
+    this.surfaceScene = sceneWith(surfaceMaterial);
+    this.depthScene = sceneWith(depthMaterial);
+    for (const shadow of this.shadows) {
+      shadow.scene = sceneWith(
+        thickness({ value: shadow.matrix }, '-dot(vPosition, uEye)', { uEye: { value: shadow.direction } }),
+      );
+    }
 
     this.backdropPass = new FullscreenPass(backdropFragment, {
       ...view,
-      uShadow: { value: this.shadow.texture },
-      uLight: { value: this.lightMatrix },
+      uLightMatrix: { value: this.shadows.map(({ matrix }) => matrix) },
+      ...Object.fromEntries(this.shadows.map(({ target }, i) => [`uShadow${i}`, { value: target.texture }])),
     });
     this.jellyPass = new FullscreenPass(jellyFragment, {
       ...view,
@@ -357,7 +386,8 @@ export class JellyRenderer {
   }
 
   setGeometry(geometry) {
-    for (const scene of [this.surfaceScene, this.depthScene, this.shadowScene]) scene.children[0].geometry = geometry;
+    const scenes = [this.surfaceScene, this.depthScene, ...this.shadows.map(({ scene }) => scene)];
+    for (const scene of scenes) scene.children[0].geometry = geometry;
   }
 
   /** @param rotation the glass's local-to-world rotation, row by row */
@@ -374,15 +404,16 @@ export class JellyRenderer {
     view.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / view.uResolution.value.y;
 
     renderer.setClearColor(0x000000, 0);
-    for (const [target, scene, eye] of [
-      [this.surface, this.surfaceScene, camera],
-      [this.depth, this.depthScene, camera],
-      [this.shadow, this.shadowScene, this.light],
-    ]) {
+    const draw = (target, scene) => {
       renderer.setRenderTarget(target);
       renderer.clear();
-      renderer.render(scene, eye);
-    }
+      renderer.render(scene, camera);
+    };
+    draw(this.surface, this.surfaceScene);
+    draw(this.depth, this.depthScene);
+    this.shadows.forEach(({ target, scene }, i) => {
+      if (this.lights.isLit(i)) draw(target, scene);
+    });
     this.backdropPass.render(renderer, this.backdrop);
     this.jellyPass.render(renderer, this.jelly);
     this.glassPass.render(renderer, null);
