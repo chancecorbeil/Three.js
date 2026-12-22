@@ -1,0 +1,8 @@
+/* The way back to the gallery, added to every demo by vite.config.js. */
+#all-demos {
+  position: fixed; z-index: 10; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+  padding: 9px 14px; border-radius: 6px; font: 500 14px/1.2 system-ui, sans-serif;
+  color: #16181d; background: rgb(255 255 255 / 0.82); text-decoration: none;
+}
+#all-demos:hover { background: #fff; }
+#all-demos:focus-visible { outline: 3px solid #16181d; outline-offset: 2px; box-shadow: 0 0 0 7px #fff; }

@@ -10,6 +10,7 @@
     "new:studio": "node scripts/new-demo.js _studio-template"
   },
   "dependencies": {
+    "@fontsource-variable/familjen-grotesk": "^5.3.1",
     "three": "^0.188.0"
   },
   "devDependencies": {

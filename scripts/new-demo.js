@@ -20,5 +20,11 @@ const spaced = name.replaceAll('-', ' ');
 const title = (given ?? spaced[0].toUpperCase() + spaced.slice(1)).replace(/&/g, '&amp;').replace(/</g, '&lt;');
 cpSync(resolve(demos, template), folder, { recursive: true });
 const page = resolve(folder, 'index.html');
-writeFileSync(page, readFileSync(page, 'utf8').replace(/<title>.*<\/title>/, () => `<title>${title}</title>`));
+const today = new Date().toLocaleDateString('sv'); // YYYY-MM-DD, local time
+writeFileSync(
+  page,
+  readFileSync(page, 'utf8')
+    .replace(/<title>.*<\/title>/, () => `<title>${title}</title>`)
+    .replace('name="date" content=""', `name="date" content="${today}"`),
+);
 console.log(`Created demos/${name}. Run npm run dev, then start in demos/${name}/main.js.`);

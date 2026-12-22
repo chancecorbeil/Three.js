@@ -15,7 +15,9 @@ Then open the address it prints and pick a demo.
 npm run new my-demo "My demo"
 ```
 
-This copies `demos/_template`, a plain scene with a camera and no lighting or style of its own, to `demos/my-demo`. The start page lists it by itself, using the title and description in its `index.html`.
+This copies `demos/_template`, a plain scene with a camera and no lighting or style of its own, to `demos/my-demo`. The gallery lists it by itself, newest first, using the title, description and date in its `index.html`.
+
+For its picture, save a screenshot as `thumbnail.jpg` in the demo's folder, about 1920 by 1200 with the subject in the middle. The gallery crops it to a square, or to a wide banner for the newest demo.
 
 ### Optional studio lighting
 
@@ -30,3 +32,7 @@ The studio lives in `shared/`, and nothing uses it unless a demo imports it:
 - `stage.js` sets up the renderer, camera, orbit controls, floor, lighting, shadows, resizing and the frame loop.
 - `glsl.js` has the same studio as a shader function, plus blur and colour finishing, for demos that draw with their own shaders.
 - `fullscreen.js` runs a shader over the whole screen or into a texture.
+
+## Publishing
+
+Every push to `main` builds the gallery and publishes it with GitHub Pages (`.github/workflows/pages.yml`). This needs **Settings > Pages > Source** set to **GitHub Actions** once.
