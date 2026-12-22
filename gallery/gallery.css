@@ -1,0 +1,49 @@
+@import '@fontsource-variable/familjen-grotesk';
+
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f4f5f7, #111215);
+  --ink: light-dark(#16181d, #eceef2);
+  --quiet: light-dark(#5b606b, #9ba1ad);
+  --empty: light-dark(#dfe2e8, #23262c);
+  --gap: clamp(16px, 2.4vw, 32px);
+}
+
+* { box-sizing: border-box; margin: 0; }
+body {
+  max-width: 1440px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 56px);
+  font: 400 17px/1.45 'Familjen Grotesk Variable', system-ui, sans-serif;
+  color: var(--ink); background: var(--page);
+}
+a { color: inherit; text-underline-offset: 0.2em; }
+a:focus-visible { outline: 3px solid var(--ink); outline-offset: 4px; }
+
+header { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 32px; padding: clamp(24px, 4vw, 44px) 0 clamp(20px, 2.4vw, 28px); }
+h1 { font-size: clamp(28px, 3.4vw, 44px); font-weight: 700; line-height: 1.1; letter-spacing: -0.025em; }
+header p, footer, .demos p { color: var(--quiet); }
+
+/* The newest demo takes the full width, the rest follow three to a row. */
+.demos { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: calc(var(--gap) * 1.5) var(--gap); padding: 0; list-style: none; }
+.demos li:first-child { grid-column: 1 / -1; }
+.demos a { display: block; text-decoration: none; }
+.picture { display: grid; overflow: hidden; aspect-ratio: 1; border-radius: 6px; background: var(--empty); }
+.demos li:first-child .picture { aspect-ratio: auto; height: clamp(320px, 66vh, 760px); }
+.picture img { width: 100%; height: 100%; min-height: 0; object-fit: cover; transition: transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1); }
+.demos a:hover img { transform: scale(1.03); }
+.demos h2 { margin-top: 14px; font-size: 24px; font-weight: 650; line-height: 1.15; letter-spacing: -0.015em; }
+.demos li:first-child h2 { font-size: clamp(28px, 3.4vw, 44px); letter-spacing: -0.025em; }
+.demos a:hover h2 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.14em; }
+.demos p { margin-top: 4px; max-width: 60ch; text-wrap: pretty; }
+
+footer { padding: clamp(48px, 7vw, 88px) 0 32px; font-size: 15px; }
+
+@media (max-width: 760px) {
+  .demos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .demos li:first-child .picture { aspect-ratio: 1; height: auto; }
+  .demos li:not(:first-child) h2 { font-size: 20px; }
+  .demos li:not(:first-child) p { font-size: 15px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .picture img { transition: none; }
+  .demos a:hover img { transform: none; }
+}
