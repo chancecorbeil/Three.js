@@ -1,8 +1,11 @@
 // GLSL snippets any demo can paste into its shaders.
 
+/** Direction from the scene to the key light, for JS and GLSL alike. */
+export const KEY_DIRECTION = [-0.465, 0.797, 0.3853];
+
 /** A small photo studio: a warm-white room, one big softbox and a strip light. */
 export const studioGLSL = /* glsl */ `
-const vec3 KEY_DIR = vec3(-0.4650, 0.7970, 0.3853);
+const vec3 KEY_DIR = vec3(${KEY_DIRECTION.join(', ')});
 const vec3 FLOOR_COLOR = vec3(0.80, 0.765, 0.74);
 
 float softbox(vec3 dir, vec3 center, vec2 size, float soft) {

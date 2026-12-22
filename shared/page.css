@@ -1,0 +1,4 @@
+/* A full-window canvas. */
+html, body { height: 100%; margin: 0; overflow: hidden; background: #dedad7; color: #3a302c; font: 14px/1.4 system-ui, sans-serif; }
+canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+canvas:active { cursor: grabbing; }

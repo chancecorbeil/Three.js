@@ -14,12 +14,12 @@ import {
   OrthographicCamera, RawShaderMaterial, Scene, Vector2, Vector3, WebGLRenderTarget,
 } from 'three';
 import { FullscreenPass } from '../../shared/fullscreen.js';
-import { blurGLSL, finishGLSL, studioGLSL } from '../../shared/glsl.js';
+import { KEY_DIRECTION, blurGLSL, finishGLSL, studioGLSL } from '../../shared/glsl.js';
 import { containerGLSL } from './container.js';
 
 const SHADOW_SIZE = 512;
 const SHADOW_REACH = 2.1;
-const KEY_DIR = new Vector3(-0.465, 0.797, 0.3853).normalize(); // as in studioGLSL
+const KEY_DIR = new Vector3(...KEY_DIRECTION).normalize();
 
 const jellyVertex = /* glsl */ `
   uniform mat4 uViewProjection;
