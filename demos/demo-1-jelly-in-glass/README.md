@@ -1,6 +1,6 @@
 # Jelly in glass
 
-Soft blobs squashed inside frosted glass. Choose from 1 to 20 balls and five glass shapes: cube, sphere, pill, cylinder and donut. Five lights can be switched on and off and coloured. Drag or use the arrow keys to turn it, scroll or pinch to zoom.
+Soft blobs squashed inside frosted glass. Choose from 1 to 200 balls and five glass shapes: cube, sphere, pill, cylinder and donut. Five lights can be switched on and off and coloured. Drag or use the arrow keys to turn it, scroll or pinch to zoom.
 
 - `physics.js` moves the blobs: closed skins of particles that keep their volume.
 - `container.js` holds each glass shape as a formula, shared by the physics and the glass shader.

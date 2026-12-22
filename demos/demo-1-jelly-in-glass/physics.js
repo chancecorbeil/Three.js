@@ -6,7 +6,6 @@
 import { IcosahedronGeometry } from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 
-const SUBSTEPS = 8;
 const GRAVITY = 5.5;
 const WALL_FRICTION = 0.55;
 const SKIN_FRICTION = 0.15;
@@ -22,7 +21,7 @@ const skins = new Map();
 
 /** More blobs means smaller ones, which need fewer particles each. */
 function skinFor(count) {
-  const detail = count <= 9 ? 5 : count <= 13 ? 4 : 3;
+  const detail = count <= 9 ? 5 : count <= 13 ? 4 : count <= 24 ? 3 : count <= 60 ? 2 : 1;
   if (!skins.has(detail)) skins.set(detail, buildSkin(detail));
   return skins.get(detail);
 }
@@ -84,6 +83,8 @@ export class SoftBodies {
    */
   constructor(blobs, container, rotation) {
     this.skin = skinFor(blobs.length);
+    // Small blobs settle quickly, so a crowd can take bigger steps.
+    this.substeps = blobs.length <= 24 ? 8 : blobs.length <= 60 ? 6 : 5;
     this.container = container;
     this.rotation = rotation;
     const n = this.skin.count;
@@ -101,11 +102,12 @@ export class SoftBodies {
 
     this.bodies = blobs.map((blob, i) => this.#createBody(blob, i));
 
-    this.cell = 2 * Math.max(...this.bodies.map((b) => b.particleRadius)) + 0.03;
+    this.cell = 2 * Math.max(...this.bodies.map((b) => b.particleRadius)) + 0.02;
     this.gridSize = Math.ceil((2 * GRID_HALF) / this.cell);
     this.cellStart = new Int32Array(this.gridSize ** 3 + 1);
     this.cellItems = new Int32Array(this.total);
     this.cellOf = new Int32Array(this.total);
+    this.sorted = new Float64Array(this.total * 4);
     this.pairs = new Int32Array(1 << 17);
     this.pairCount = 0;
   }
@@ -168,7 +170,7 @@ export class SoftBodies {
 
   /** Advance by one frame of `dt` seconds. */
   step(dt) {
-    const h = dt / SUBSTEPS;
+    const h = dt / this.substeps;
     this.time += dt;
     for (const body of this.bodies) {
       if (this.shrinkingSince === null) {
@@ -182,7 +184,7 @@ export class SoftBodies {
     }
 
     this.#findPairs();
-    for (let s = 0; s < SUBSTEPS; s++) {
+    for (let s = 0; s < this.substeps; s++) {
       this.#turnContainer(h);
       this.#predict(h);
       for (const body of this.bodies) {
@@ -355,7 +357,8 @@ export class SoftBodies {
   #findPairs() {
     const { x, cellStart, cellItems, cellOf, gridSize: g, cell, total } = this;
     const n = this.skin.count;
-    const index = (value) => Math.min(g - 1, Math.max(0, Math.floor((value + GRID_HALF) / cell)));
+    const perCell = 1 / cell;
+    const index = (value) => Math.min(g - 1, Math.max(0, ((value + GRID_HALF) * perCell) | 0));
     cellStart.fill(0);
     for (let i = 0; i < total; i++) {
       const c = (index(x[i * 3 + 2]) * g + index(x[i * 3 + 1])) * g + index(x[i * 3]);
@@ -365,27 +368,40 @@ export class SoftBodies {
     for (let c = 1; c < cellStart.length; c++) cellStart[c] += cellStart[c - 1];
     for (let i = 0; i < total; i++) cellItems[--cellStart[cellOf[i]]] = i;
 
+    // Lay the particles out cell by cell, so neighbours sit together in memory.
+    const { sorted } = this;
+    for (let k = 0; k < total; k++) {
+      const i = cellItems[k];
+      sorted[k * 4] = x[i * 3];
+      sorted[k * 4 + 1] = x[i * 3 + 1];
+      sorted[k * 4 + 2] = x[i * 3 + 2];
+      sorted[k * 4 + 3] = (i / n) | 0;
+    }
+
+    const reach = cell * cell;
     let count = 0;
-    for (let i = 0; i < total; i++) {
-      const body = (i / n) | 0;
-      const px = x[i * 3], py = x[i * 3 + 1], pz = x[i * 3 + 2];
+    for (let k = 0; k < total; k++) {
+      const px = sorted[k * 4], py = sorted[k * 4 + 1], pz = sorted[k * 4 + 2], body = sorted[k * 4 + 3];
       const x0 = index(px), y0 = index(py), z0 = index(pz);
-      for (let cz = Math.max(0, z0 - 1); cz <= Math.min(g - 1, z0 + 1); cz++) {
-        for (let cy = Math.max(0, y0 - 1); cy <= Math.min(g - 1, y0 + 1); cy++) {
+      const fromX = Math.max(0, x0 - 1);
+      const toX = Math.min(g - 1, x0 + 1);
+      // Only look ahead, in the rest of this row and the rows after it, so
+      // each pair turns up once.
+      for (let cz = z0; cz <= Math.min(g - 1, z0 + 1); cz++) {
+        for (let cy = cz === z0 ? y0 : Math.max(0, y0 - 1); cy <= Math.min(g - 1, y0 + 1); cy++) {
           const row = (cz * g + cy) * g;
-          const end = cellStart[row + Math.min(g - 1, x0 + 1) + 1];
-          for (let k = cellStart[row + Math.max(0, x0 - 1)]; k < end; k++) {
-            const j = cellItems[k];
-            if (j <= i || ((j / n) | 0) === body) continue;
-            const dx = x[j * 3] - px, dy = x[j * 3 + 1] - py, dz = x[j * 3 + 2] - pz;
-            if (dx * dx + dy * dy + dz * dz > cell * cell) continue;
+          const end = cellStart[row + toX + 1];
+          for (let m = cz === z0 && cy === y0 ? k + 1 : cellStart[row + fromX]; m < end; m++) {
+            if (sorted[m * 4 + 3] === body) continue;
+            const dx = sorted[m * 4] - px, dy = sorted[m * 4 + 1] - py, dz = sorted[m * 4 + 2] - pz;
+            if (dx * dx + dy * dy + dz * dz > reach) continue;
             if (count + 2 > this.pairs.length) {
               const larger = new Int32Array(this.pairs.length * 2);
               larger.set(this.pairs);
               this.pairs = larger;
             }
-            this.pairs[count++] = i;
-            this.pairs[count++] = j;
+            this.pairs[count++] = cellItems[k];
+            this.pairs[count++] = cellItems[m];
           }
         }
       }
