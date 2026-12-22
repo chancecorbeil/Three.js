@@ -3,15 +3,19 @@
 //
 // Lengths are in grid units: neighbouring snakes are one unit apart.
 
+import { FLATNESS, GIRTH } from './contact.js';
+
 export const HEAD = 2; // the part of a snake drawn by the head mesh, not the strand
-export const FLOOR = -0.75; // the snakes far below, seen through any crack
+export const FLOOR = -0.9; // the snakes far below, seen through any crack
 
 const shape = /* glsl */ `
   // Width and height of a head and neck, every quarter unit from the nose.
-  const float WIDE[11] = float[](0.40, 0.54, 0.68, 0.86, 0.97, 0.92, 0.76, 0.67, 0.66, 0.68, 0.71);
-  const float TALL[11] = float[](0.34, 0.46, 0.60, 0.70, 0.72, 0.68, 0.62, 0.60, 0.62, 0.66, 0.70);
+  const float WIDE[11] = float[](0.40, 0.54, 0.68, 0.86, 0.97, 0.94, 0.84, 0.79, 0.78, 0.79, 0.80);
+  const float TALL[11] = float[](0.34, 0.46, 0.60, 0.70, 0.72, 0.70, 0.68, 0.70, 0.73, 0.76, 0.78);
 
-  float bodyHeight(float halfWidth) { return 0.12 + 0.36 * halfWidth; }
+  const vec2 FULL = vec2(${GIRTH.toFixed(3)}, ${(GIRTH * FLATNESS).toFixed(3)}); // half width and height of a full body
+
+  float tailLength(float body) { return min(3.6, body * 0.32); }
 
   // Half width and height at distance d behind the nose, as a share of the full body.
   vec2 bodyShape(float d, float body) {
@@ -25,10 +29,18 @@ const shape = /* glsl */ `
       float nose = 1.0 - clamp(d / 0.3, 0.0, 1.0);
       size *= sqrt(max(1.0 - nose * nose, 0.0));
     } else {
-      size = mix(vec2(0.68, 0.66), vec2(1.0), smoothstep(2.0, 5.5, d));
+      size = mix(vec2(0.79, 0.77), vec2(1.0), smoothstep(2.0, 4.5, d));
     }
-    float tail = clamp((body - d) / min(4.5, body * 0.34), 0.0, 1.0);
+    float tail = clamp((body - d) / tailLength(body), 0.0, 1.0);
     return size * max(pow(tail, 0.7), 0.02);
+  }
+
+  // Distance for laying out scales. Runs faster along the tail, so scales
+  // shrink with it and keep their proportions.
+  float scaleDistance(float d, float body, out float rate) {
+    float t = tailLength(body), left = clamp((body - d) / t, 0.0005, 1.0);
+    rate = pow(left, -0.7);
+    return left < 1.0 ? body - t + t / 0.3 * (1.0 - pow(left, 0.3)) : d;
   }
 `;
 
@@ -105,11 +117,21 @@ export const vertexShader = /* glsl */ `
     vec4 point;
     vec3 forward;
     path(strand, at, point, forward);
+    #ifdef IS_HEAD
+      // A skull doesn't bend. The neck eases from its line onto the path.
+      vec4 skull;
+      vec3 facing;
+      path(strand, at + (behind - 0.75) / texelFetch(uTable, ivec2(0, strand), 0).y, skull, facing);
+      facing = normalize(facing * vec3(1.0, 1.0, 0.45)); // heads stay fairly level
+      float bend = smoothstep(0.9, 1.95, behind);
+      point.xyz = mix(skull.xyz + facing * (0.75 - behind), point.xyz, bend);
+      forward = normalize(mix(facing, forward, bend));
+    #endif
     vec3 side = normalize(cross(forward, vec3(0.0, 0.0, 1.0)));
     vec3 up = cross(side, forward);
     vForward = forward;
 
-    vec2 full = vec2(point.w, bodyHeight(point.w));
+    vec2 full = FULL;
     vec2 size = full * bodyShape(behind, body);
     vec2 before = full * bodyShape(behind - 0.02, body);
     vec2 after = full * bodyShape(behind + 0.02, body);
@@ -524,10 +546,12 @@ export const snakeShader = /* glsl */ `
       Surface o;
       o = scales(k, behind, vAngle, fineness);
       // Whole scales take over from the plates, further forward at the sides.
-      if (o.start < 1.12 - 0.3 * vAngle * vAngle) o = plates(k, behind, vAngle, 0.53 * bodyShape(behind, 99.0).x);
+      if (o.start < 1.12 - 0.3 * vAngle * vAngle) o = plates(k, behind, vAngle, FULL.x * bodyShape(behind, 99.0).x);
       k.sheen *= smoothstep(0.7, 2.0, behind) * 0.8 + 0.2;
     #else
-      Surface o = scales(k, behind, vAngle, fineness);
+      float rate;
+      float laid = scaleDistance(behind, vLoop.z, rate);
+      Surface o = scales(k, laid, vAngle, fineness * vec2(1.0, rate));
     #endif
 
     vec3 backward = -normalize(vForward - n * dot(n, vForward));

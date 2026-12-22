@@ -9,7 +9,7 @@ const VIEW = 6.2; // units across the shorter way on a wide screen
 const NARROW_VIEW = 4.4; // and on a tall one
 const MAX_TILT = 0.24; // radians
 const MAX_ZOOM = 3;
-const TOP = 0.75; // nothing rises above this
+const TOP = 0.95; // nothing rises above this
 const canvas = document.querySelector('#view');
 
 function start() {

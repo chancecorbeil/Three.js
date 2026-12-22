@@ -9,10 +9,10 @@ const { sin, cos, exp } = Math;
 
 // Whirlpools for Coil: centre, radius, turn in radians.
 const WHIRLS = [
-  [-3.1, 0.7, 3.1, 1.25],
-  [3.3, -0.9, 3.1, -1.25],
-  [0.2, 5.6, 2.8, 1.1],
-  [0.4, -5.8, 2.8, 1.1],
+  [-3.4, 0.7, 4, 0.82],
+  [3.6, -0.9, 4, -0.82],
+  [0.2, 6.4, 3.4, 0.75],
+  [0.4, -6.6, 3.4, 0.75],
 ];
 
 export const SLITHERS = [
@@ -26,8 +26,8 @@ export const SLITHERS = [
   {
     name: 'Serpentine',
     shift(u, v, t, out) {
-      out[0] += 0.62 * sin(0.72 * v + 0.7 * t + 1);
-      out[1] += 1.25 * sin(0.74 * u - t);
+      out[0] += 0.55 * sin(0.66 * v + 0.7 * t + 1);
+      out[1] += 1.15 * sin(0.62 * u - t);
     },
   },
   {
@@ -35,8 +35,8 @@ export const SLITHERS = [
     shift(u, v, t, out) {
       const a = 0.62 * u + 0.18 * v - t;
       const b = 0.6 * v - 0.16 * u + 0.8 * t;
-      out[0] += 0.75 * sin(b + 0.55 * sin(b));
-      out[1] += 1.15 * sin(a + 0.6 * sin(a));
+      out[0] += 0.5 * sin(b + 0.4 * sin(b));
+      out[1] += 0.85 * sin(a + 0.4 * sin(a));
     },
   },
   {
@@ -45,8 +45,8 @@ export const SLITHERS = [
       // Tight folds that bunch up, then stretch out again.
       const a = 0.5 + 0.5 * sin(0.42 * u + 0.6 * t);
       const b = 0.5 + 0.5 * sin(0.42 * v - 0.6 * t + 2);
-      out[0] += 0.34 * b * sin(1.55 * v);
-      out[1] += 0.62 * a * sin(1.6 * u);
+      out[0] += 0.2 * b * sin(1.4 * v);
+      out[1] += 0.5 * a * sin(1.45 * u);
     },
   },
   {
@@ -72,8 +72,8 @@ export const SLITHERS = [
   {
     name: 'Wander',
     shift(u, v, t, out) {
-      out[0] += 0.7 * sin(0.47 * v + 0.31 * u + 0.7 * t) + 0.32 * sin(1.03 * v - 0.4 * u - t + 1.7);
-      out[1] += 0.95 * sin(0.53 * u - 0.27 * v - 0.6 * t + 0.6) + 0.36 * sin(1.13 * u + 0.35 * v + t);
+      out[0] += 0.7 * sin(0.47 * v + 0.31 * u + 0.7 * t) + 0.2 * sin(1.03 * v - 0.4 * u - t + 1.7);
+      out[1] += 0.95 * sin(0.53 * u - 0.27 * v - 0.6 * t + 0.6) + 0.22 * sin(1.13 * u + 0.35 * v + t);
     },
   },
 ];

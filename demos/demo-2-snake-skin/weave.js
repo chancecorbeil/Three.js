@@ -6,16 +6,15 @@
 // nearly as long as the whole round, so every strand stays full of snake.
 
 import { DataTexture, FloatType, RGBAFormat } from 'three';
+import { Contact, FLATNESS, GIRTH } from './contact.js';
 import { randomizer } from './random.js';
 import { SLITHERS } from './slithers.js';
 
 export const MAX_SNAKES = 50;
 export const RINGS = 176; // points along each strand
 const TILT = 0.42; // radians the whole grid is turned by
-// Height of a snake passing over and depth of one passing under. More than half
-// a body's height (bodyHeight in shaders.js), so crossing bodies do not cut into
-// each other.
-const LIFT = 0.4;
+const LIFT = 0.3; // height a snake passing over aims for, and depth of one passing under
+const BALLS = 4; // per unit of strand, for contact.js
 const GAP = 1.35; // between a tail and the next head, longer than LOOK_AHEAD so the tail is clear
 const MARGIN = 0.8; // how far past the view strands must reach
 const HEAD_MARGIN = 2.3; // and at the end they leave by, so the head is out too
@@ -52,19 +51,27 @@ export class Weave {
         const direction = random() < 0.5 ? 1 : -1;
         const from = direction > 0 ? low : high;
         const to = direction > 0 ? high + HEAD_MARGIN : low - HEAD_MARGIN;
-        strands.push({ row, line, from, to, length: Math.abs(to - from) * 1.12, along: new Float32Array(RINGS) });
+        const count = Math.ceil(Math.abs(to - from) * BALLS) + 1;
+        const step = (to - from) / (count - 1);
+        const strand = { row, line, from, to, step, count };
+        strand.length = this.#longest(strand);
+        strand.reach = new Float32Array(count); // distance to each ball
+        strand.along = new Float32Array(RINGS);
+        strands.push(strand);
       }
     }
     // Middle strands first, since that is where the first heads should be.
     this.strands = strands.sort((a, b) => Math.abs(a.line) - Math.abs(b.line));
+    strands.forEach((strand, i) => (strand.first = i === 0 ? 0 : strands[i - 1].first + strands[i - 1].count));
+    this.contact = new Contact(strands, halfWidth, halfHeight);
     this.reach = reach + 4;
     this.side = this.reach * 2 + 1;
     this.#weaveCrossings(random);
 
     this.paths?.dispose();
     this.table?.dispose();
-    this.paths = texture(RINGS, strands.length); // x, y, z, half width
-    this.table = texture(2, strands.length); // see #writeTable
+    this.paths = texture(RINGS, strands.length); // x, y, z
+    this.table = texture(2, strands.length); // which part of which snake is where, see #writePaths
     this.setQuantity(this.quantity);
   }
 
@@ -84,6 +91,27 @@ export class Weave {
       }
     }
     return [low, high];
+  }
+
+  /** The most room any slither needs for a strand. */
+  #longest({ row, line, from, step, count }) {
+    let longest = 0;
+    for (let mode = 0; mode < SLITHERS.length; mode++) {
+      const weights = SLITHERS.map((_, i) => (i === mode ? 1 : 0));
+      for (let t = 0; t < 6.28; t += 1.57) {
+        let length = 0;
+        let [px, py] = [0, 0];
+        for (let i = 0; i < count; i++) {
+          const a = from + step * i;
+          const [x, y] = this.#bend(row ? a : line, row ? line : a, t, weights);
+          if (i > 0) length += Math.hypot(x - px, y - py);
+          px = x;
+          py = y;
+        }
+        longest = Math.max(longest, length);
+      }
+    }
+    return longest * 1.03;
   }
 
   #bend(u, v, t, weights) {
@@ -117,6 +145,7 @@ export class Weave {
       }
     }
     this.target = this.over.slice();
+    this.speed = new Float32Array(side * side);
   }
 
   #crossing(strand, along) {
@@ -157,9 +186,15 @@ export class Weave {
       for (let i = 0; i < loop.snakes; i++) this.snakes.push({ loop, order: i, streak: 0, decided: null });
       first += loop.snakes;
     }
+    this.#bendStrands();
+    this.#measure();
     this.#moveHeads(true);
     this.over.set(this.target);
+    this.speed.fill(0);
+    this.#settle(50);
+    this.#measure();
     this.#writePaths();
+    this.#moveHeads(false);
   }
 
   update(elapsed) {
@@ -169,80 +204,110 @@ export class Weave {
       return weight + Math.sign(goal - weight) * Math.min(Math.abs(goal - weight), elapsed / MORPH);
     });
     for (const loop of this.loops) loop.head = mod(loop.head + loop.speed * elapsed, loop.length);
-    const ease = 1 - Math.exp(-3.2 * elapsed);
-    for (let i = 0; i < this.over.length; i++) this.over[i] += (this.target[i] - this.over[i]) * ease;
+    // Crossings swap over like a soft spring, starting and stopping gently.
+    for (let i = 0; i < this.over.length; i++) {
+      this.speed[i] += ((this.target[i] - this.over[i]) * 20 - this.speed[i] * 9) * elapsed;
+      this.over[i] += this.speed[i] * elapsed;
+    }
+    this.#bendStrands();
+    this.#measure();
+    this.contact.relax(this.#above, Math.exp(-1.8 * elapsed));
+    this.contact.ease(1 - Math.exp(-12 * elapsed));
+    this.#measure();
     this.#writePaths();
     this.#moveHeads(false);
   }
 
-  #writePaths() {
-    const data = this.paths.image.data;
+  /** Where each strand would run if nothing were in its way. */
+  #bendStrands() {
     const total = this.weights.reduce((sum, weight) => sum + smooth(weight), 0);
     const weights = this.weights.map((weight) => smooth(weight) / total);
-    const t = this.time * 0.09;
-    const coarse = 64;
-    const lengths = new Float32Array(coarse + 1);
-    const across = new Float32Array(RINGS * 2);
-
-    this.strands.forEach((strand, index) => {
-      const { row, line, from, to, along } = strand;
-      const at = (a, shift = 0) => this.#bend(row ? a : line + shift, row ? line + shift : a, t, weights);
-
-      // Measure the strand, so its points can be spread evenly along it.
-      let [px, py] = at(from);
-      for (let i = 1; i <= coarse; i++) {
-        const [x, y] = at(from + ((to - from) * i) / coarse);
-        lengths[i] = lengths[i - 1] + Math.hypot(x - px, y - py);
-        px = x;
-        py = y;
-      }
-
-      const sign = row ? 1 : -1;
-      const step = (to - from) / coarse;
-      let segment = 0;
-      for (let i = 0; i < RINGS; i++) {
-        const wanted = (lengths[coarse] * i) / (RINGS - 1);
-        while (segment < coarse - 1 && lengths[segment + 1] < wanted) segment++;
-        const span = lengths[segment + 1] - lengths[segment];
-        const a = from + (segment + (wanted - lengths[segment]) / span) * step;
-        along[i] = a;
-
-        const [x, y] = at(a);
-        const [nx, ny] = at(a, 0.1);
-
+    const t = this.time * 0.07;
+    const { wanted } = this.contact;
+    for (const strand of this.strands) {
+      const { row, line, from, step, first, count } = strand;
+      const sign = row ? LIFT : -LIFT;
+      for (let i = 0; i < count; i++) {
+        const a = from + step * i;
+        const [x, y] = this.#bend(row ? a : line, row ? line : a, t, weights);
         const cell = Math.floor(a);
-        const f = a - cell;
         const before = this.over[this.#crossing(strand, cell)];
         const after = this.over[this.#crossing(strand, cell + 1)];
-        const height = before + (after - before) * f * f * (3 - 2 * f);
-
-        const o = (index * RINGS + i) * 4;
-        data[o] = x;
-        data[o + 1] = y;
-        data[o + 2] = sign * height * LIFT;
-        // Towards the next strand, for now.
-        across[i * 2] = nx - x;
-        across[i * 2 + 1] = ny - y;
+        const o = (first + i) * 3;
+        wanted[o] = x;
+        wanted[o + 1] = y;
+        wanted[o + 2] = sign * (before + (after - before) * smooth(a - cell));
       }
-      // Fill the gap to the next strand, measured straight across.
-      for (let i = 0; i < RINGS; i++) {
-        const a = (index * RINGS + Math.max(i - 1, 0)) * 4;
-        const b = (index * RINGS + Math.min(i + 1, RINGS - 1)) * 4;
-        const tx = data[b] - data[a];
-        const ty = data[b + 1] - data[a + 1];
-        const spacing = (Math.abs(tx * across[i * 2 + 1] - ty * across[i * 2]) / Math.hypot(tx, ty)) * 10;
-        data[(index * RINGS + i) * 4 + 3] = Math.min(0.64, Math.max(0.27, 0.53 * spacing));
-      }
-    });
-    this.paths.needsUpdate = true;
-    this.#writeTable();
+    }
   }
 
-  #writeTable() {
-    const data = this.table.image.data;
-    this.strands.forEach(({ offset, length, loop }, i) => {
-      data.set([offset, length, loop.head, loop.period, loop.first, loop.body, loop.length, 0], i * 8);
+  /** Which of two crossing strands belongs on top where these two balls are. */
+  #above = (a, b, i, j) => {
+    if (a.row === b.row) return 0;
+    const alongA = a.from + a.step * (i - a.first);
+    const alongB = b.from + b.step * (j - b.first);
+    if (Math.abs(alongA - b.line) > 0.8 || Math.abs(alongB - a.line) > 0.8) return 0;
+    const side = this.over[this.#crossing(a, b.line)];
+    return a.row ? side : -side;
+  };
+
+  #settle(rounds) {
+    this.#bendStrands();
+    this.#measure();
+    for (let i = 0; i < rounds; i++) this.contact.relax(this.#above, 0.97);
+    this.contact.ease(1);
+  }
+
+  /** Real distances along each strand, so that nothing is ever stretched. */
+  #measure() {
+    const { wanted, shown } = this.contact;
+    for (const strand of this.strands) {
+      const { first, count, reach, length } = strand;
+      const place = (i, k) => wanted[(first + i) * 3 + k] + shown[(first + i) * 3 + k];
+      for (let i = 1; i < count; i++) {
+        reach[i] = reach[i - 1] + Math.hypot(place(i, 0) - place(i - 1, 0), place(i, 1) - place(i - 1, 1));
+      }
+      // Held at the middle: any difference in length is taken up out of sight.
+      strand.now = reach[count - 1];
+      strand.start = strand.offset + (length - strand.now) / 2;
+    }
+    this.contact.measure();
+  }
+
+  /** Turns the balls into evenly spaced points on a smooth curve. */
+  #writePaths() {
+    const data = this.paths.image.data;
+    const table = this.table.image.data;
+    const { wanted, shown } = this.contact;
+    this.strands.forEach((strand, index) => {
+      const { first, count, reach, from, step, along, now, start, loop } = strand;
+      let segment = 0;
+      for (let i = 0; i < RINGS; i++) {
+        const goal = (now * i) / (RINGS - 1);
+        while (segment < count - 2 && reach[segment + 1] < goal) segment++;
+        const f = Math.min(1, (goal - reach[segment]) / (reach[segment + 1] - reach[segment]));
+        along[i] = from + (segment + f) * step;
+        // A cubic B-spline through the neighbourhood.
+        const g = 1 - f;
+        const w0 = (g * g * g) / 6;
+        const w3 = (f * f * f) / 6;
+        const w1 = (3 * f * f * f - 6 * f * f + 4) / 6;
+        const w2 = 1 - w0 - w1 - w3;
+        const p1 = (first + segment) * 3;
+        const p0 = segment > 0 ? p1 - 3 : p1;
+        const p2 = p1 + 3;
+        const p3 = segment < count - 2 ? p2 + 3 : p2;
+        const o = (index * RINGS + i) * 4;
+        for (let k = 0; k < 3; k++) {
+          data[o + k] =
+            w0 * (wanted[p0 + k] + shown[p0 + k]) + w1 * (wanted[p1 + k] + shown[p1 + k]) +
+            w2 * (wanted[p2 + k] + shown[p2 + k]) + w3 * (wanted[p3 + k] + shown[p3 + k]);
+        }
+        data[o + 3] = 1;
+      }
+      table.set([start, now, loop.head, loop.period, loop.first, loop.body, loop.length, 0], index * 8);
     });
+    this.paths.needsUpdate = true;
     this.table.needsUpdate = true;
   }
 
@@ -254,7 +319,7 @@ export class Weave {
       const position = mod(loop.head - order * loop.period, loop.length);
       const index = loop.strands.findLast((s) => this.strands[s].offset <= position);
       const strand = this.strands[index];
-      const distance = position - strand.offset;
+      const distance = position - strand.start;
 
       // Now and then the tongue flicks out twice.
       const beat = mod(this.time * 0.7 + i * 1.618, 3.4);
@@ -262,8 +327,8 @@ export class Weave {
       data.set([index, distance, loop.body, tongue], i * 4);
 
       const direction = Math.sign(strand.to - strand.from);
-      const stretch = Math.abs(strand.to - strand.from) / strand.length;
-      const now = strand.from + distance * stretch * direction;
+      const ring = Math.round(Math.min(1, Math.max(0, distance / strand.now)) * (RINGS - 1));
+      const now = strand.along[ring] || strand.from;
       const ahead = now + LOOK_AHEAD * direction;
       const pick = (crossing) => {
         const key = this.#crossing(strand, crossing);
@@ -301,13 +366,13 @@ export class Weave {
     const data = this.paths.image.data;
     let best = -1;
     let top = -Infinity;
-    this.strands.forEach(({ offset, length, loop }, index) => {
+    this.strands.forEach(({ start, now, loop }, index) => {
       for (let i = 0; i < RINGS; i++) {
         const o = (index * RINGS + i) * 4;
-        const away = Math.hypot(data[o] - x, data[o + 1] - y) / data[o + 3];
-        const height = data[o + 2] + 0.4 * Math.sqrt(Math.max(0, 1 - away * away));
+        const away = Math.hypot(data[o] - x, data[o + 1] - y) / GIRTH;
+        const height = data[o + 2] + GIRTH * FLATNESS * Math.sqrt(Math.max(0, 1 - away * away));
         if (away > 1 || height < top) continue;
-        const behind = mod(loop.head - offset - (length * i) / (RINGS - 1), loop.length);
+        const behind = mod(loop.head - start - (now * i) / (RINGS - 1), loop.length);
         top = height;
         best = loop.first + Math.floor(behind / loop.period);
       }
