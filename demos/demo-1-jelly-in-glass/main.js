@@ -1,7 +1,8 @@
 import { Color, Matrix4, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
-import { BLOBS } from './blobs.js';
+import { createBlobs } from './blobs.js';
+import { Container, SHAPE_NAMES } from './container.js';
 import { PALETTES } from './palettes.js';
-import { SoftBodies } from './physics.js';
+import { SHRINK_TIME, SoftBodies } from './physics.js';
 import { JellyRenderer } from './render.js';
 import { BlobSurface } from './surface.js';
 
@@ -13,19 +14,62 @@ function start() {
   const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
   if (!renderer.extensions.has('EXT_color_buffer_float')) throw new Error('Float render targets are not supported');
 
-  const bodies = new SoftBodies(BLOBS);
-  const surface = new BlobSurface(bodies.bodies);
-  const view = new JellyRenderer(renderer, surface.geometry);
-
+  const view = new JellyRenderer(renderer);
   // Begin a little turned, so the cube shows three faces.
-  bodies.rotation.set(new Matrix4().makeRotationY(0.62).transpose().elements.filter((_, i) => i % 4 < 3 && i < 12));
+  const rotation = Float64Array.from(
+    new Matrix4().makeRotationY(0.62).transpose().elements.filter((_, i) => i % 4 < 3 && i < 12),
+  );
+  const chosen = { shape: SHAPE_NAMES[0], count: 7, palette: Object.keys(PALETTES)[0] };
+  const container = new Container(chosen.shape);
+  let bodies;
+  let surface;
+
+  const paint = () => {
+    const { colors, milk } = PALETTES[chosen.palette];
+    view.look.uMilk.value = milk;
+    bodies.bodies.forEach((_, i) => {
+      const { r, g, b } = new Color(colors[i % colors.length]);
+      surface.setAbsorption(i, [r, g, b].map((c) => -Math.log(Math.max(c, 0.004)) * 1.5));
+    });
+  };
+  const fill = () => {
+    surface?.geometry.dispose();
+    bodies = new SoftBodies(createBlobs(chosen.shape, chosen.count), container, rotation);
+    bodies.softness = chosen.softness;
+    surface = new BlobSurface(bodies);
+    view.setGeometry(surface.geometry);
+    paint();
+  };
+
+  // A new set never cuts in: the old blobs shrink away while the glass
+  // changes shape, then the new ones swell into place.
+  let changing = null;
+  const change = () => {
+    changing ??= 0;
+    bodies.shrink();
+  };
+  const advanceChange = (dt) => {
+    if (changing === null) return;
+    if (container.blend >= 1 && container.to !== chosen.shape) {
+      container.from = container.to;
+      container.to = chosen.shape;
+      container.blend = 0;
+      changing = 0;
+    }
+    changing = Math.min(1, changing + dt / SHRINK_TIME);
+    if (container.blend < 1) container.blend = changing * changing * (3 - 2 * changing);
+    if (changing === 1 && container.to === chosen.shape) {
+      changing = null;
+      fill();
+    }
+  };
 
   // Camera: fixed angle, zoomable distance.
   const camera = new PerspectiveCamera(28, 1, 0.5, 40);
   const direction = new Vector3(0, 0.36, 1).normalize();
   let zoom = 1;
   const placeCamera = () => {
-    // Stand back further on narrow screens so the cube still fits.
+    // Stand back further on narrow screens so the glass still fits.
     const distance = (8.6 * Math.max(1, 0.92 / camera.aspect)) / zoom;
     camera.position.copy(direction).multiplyScalar(distance);
     camera.lookAt(0, -0.22, 0);
@@ -42,18 +86,12 @@ function start() {
   new ResizeObserver(resize).observe(canvas);
   resize();
 
-  const setPalette = (name) => {
-    const { colors, milk } = PALETTES[name];
-    view.look.uMilk.value = milk;
-    BLOBS.forEach((_, i) => {
-      const { r, g, b } = new Color(colors[i % colors.length]);
-      surface.setAbsorption(i, [r, g, b].map((c) => -Math.log(Math.max(c, 0.004)) * 1.5));
-    });
-  };
-  bindControls({
-    palette: setPalette,
-    softness: (value) => (bodies.softness = value),
-    frost: (value) => (view.look.uFrost.value = value),
+  bindControls(chosen, {
+    palette: paint,
+    shape: change,
+    count: change,
+    softness: () => (bodies.softness = chosen.softness),
+    frost: () => (view.look.uFrost.value = chosen.frost),
   });
 
   const turn = bindTurning(camera, (factor) => {
@@ -61,6 +99,8 @@ function start() {
     placeCamera();
   });
 
+  view.look.uFrost.value = chosen.frost;
+  fill();
   let last = 0;
   let owed = 0;
   renderer.setAnimationLoop((now) => {
@@ -68,36 +108,56 @@ function start() {
     owed = Math.min(owed + (now - last) / 1000, 2 * STEP);
     last = now;
     while (owed >= STEP) {
+      advanceChange(STEP);
       bodies.spin = turn.spin(STEP);
       bodies.step(STEP);
       owed -= STEP;
     }
     surface.update(bodies.x);
-    view.render(camera, bodies.rotation);
+    view.render(camera, container, rotation);
   });
 }
 
-function bindControls(on) {
-  const palettes = document.querySelector('#palettes');
-  Object.entries(PALETTES).forEach(([name, { swatch }], i) => {
-    const label = document.createElement('label');
-    label.className = 'swatch';
-    label.title = name;
-    label.style.setProperty('--c', swatch);
-    const input = Object.assign(document.createElement('input'), {
-      type: 'radio', name: 'palette', value: name, checked: i === 0,
-    });
-    input.setAttribute('aria-label', name);
-    input.addEventListener('change', () => on.palette(name));
-    label.append(input, document.createElement('span'));
-    palettes.append(label);
-    if (i === 0) on.palette(name);
+/** Wires each control to its entry in `chosen`, then calls `on[name]()`. */
+function bindControls(chosen, on) {
+  const icons = document.querySelector('#shape-icons').content;
+  const choices = (name, options, mark) => {
+    for (const option of options) {
+      const label = document.createElement('label');
+      label.className = 'choice';
+      label.title = option;
+      const input = Object.assign(document.createElement('input'), {
+        type: 'radio', name, value: option, checked: option === chosen[name],
+      });
+      input.setAttribute('aria-label', option);
+      input.addEventListener('change', () => {
+        chosen[name] = option;
+        on[name]();
+      });
+      label.append(input, mark(option));
+      document.querySelector(`#${name}`).append(label);
+    }
+  };
+  choices('palette', Object.keys(PALETTES), (option) => {
+    const dot = document.createElement('span');
+    dot.className = 'dot';
+    dot.style.background = PALETTES[option].swatch;
+    return dot;
   });
-  for (const id of ['softness', 'frost']) {
-    const input = document.querySelector(`#${id}`);
-    const apply = () => on[id](input.valueAsNumber);
-    input.addEventListener('input', apply);
-    apply();
+  choices('shape', SHAPE_NAMES, (option) => icons.querySelector(`[data-shape="${option}"]`).cloneNode(true));
+
+  for (const name of ['count', 'softness', 'frost']) {
+    const input = document.querySelector(`#${name}`);
+    const output = document.querySelector(`output[for="${name}"]`);
+    const read = () => {
+      chosen[name] = input.valueAsNumber;
+      if (output) output.value = input.value;
+    };
+    read();
+    input.addEventListener('input', () => {
+      read();
+      on[name]();
+    });
   }
 }
 

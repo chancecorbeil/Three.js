@@ -5,7 +5,7 @@
 //             length of jelly crossed, in any draw order
 //   shadow    the same trick seen from the light, for the coloured shadow
 //   backdrop  floor, shadow, and the far walls of the glass
-//   jelly     the inside of the cube, with how far behind the glass it sits
+//   jelly     the inside of the glass, with how far behind the glass it sits
 //   glass     front walls, blurring the inside by that distance
 
 import {
@@ -15,7 +15,7 @@ import {
 } from 'three';
 import { FullscreenPass } from '../../shared/fullscreen.js';
 import { KEY_DIRECTION, blurGLSL, finishGLSL, studioGLSL } from '../../shared/glsl.js';
-import { containerGLSL } from './container.js';
+import { SHAPE_NAMES, containerGLSL } from './container.js';
 
 const SHADOW_SIZE = 512;
 const SHADOW_REACH = 2.1;
@@ -39,7 +39,7 @@ const jellyVertex = /* glsl */ `
 const sceneGLSL = /* glsl */ `
   uniform vec3 uEye;
   uniform mat4 uInverseViewProjection;
-  uniform mat3 uCube;
+  uniform mat3 uTurn;
   uniform vec2 uResolution;
   uniform float uPixel; // size of a pixel at distance 1
   ${studioGLSL}
@@ -61,11 +61,11 @@ const sceneGLSL = /* glsl */ `
     if (disc < 0.0) return -b;
     float t = max(-b - sqrt(disc), 0.0), end = -b + sqrt(disc);
     float nearest = t;
-    for (int i = 0; i < 56; i++) {
+    for (int i = 0; i < 72; i++) {
       float d = innerWall(ro + rd * t) - offset;
       if (d < gap) { gap = d; nearest = t; }
-      if (d < 0.0004) { gap = 0.0; return t; }
-      t += d;
+      if (d < 0.0004) { gap = 0.0; return t + d; }
+      t += max(d, 0.01); // so rays that skim one side of the donut still reach the other
       if (t > end) break;
     }
     return nearest;
@@ -84,14 +84,13 @@ const backdropFragment = /* glsl */ `
 
   float glassShadow(vec3 p) {
     // March toward the light, remembering the narrowest miss.
-    vec3 ro = p * uCube, rd = KEY_DIR * uCube;
+    vec3 ro = p * uTurn, rd = KEY_DIR * uTurn;
     float b = dot(ro, rd);
     float t = max(-b - 2.0, 0.0), open = 1.0;
-    for (int i = 0; i < 28; i++) {
+    for (int i = 0; i < 40; i++) {
       float d = innerWall(ro + rd * t) - WALL;
       open = min(open, 0.5 + 3.2 * d / max(t, 0.5));
-      t += clamp(abs(d), 0.05, 0.5);
-      if (t > -b + 2.0) break;
+      t += 0.1;
     }
     return smoothstep(0.0, 1.0, clamp(open, 0.0, 1.0));
   }
@@ -122,14 +121,14 @@ const backdropFragment = /* glsl */ `
     vec3 color = backdrop(uEye, rd);
 
     // The far walls, seen from inside: tinted where the path through is long.
-    vec3 ro = uEye * uCube, dir = rd * uCube;
+    vec3 ro = uEye * uTurn, dir = rd * uTurn;
     float gap, gapOut;
     float reach = 2.0 * length(uEye);
     float a = reach - trace(ro + dir * reach, -dir, 0.0, gap);
     float b = reach - trace(ro + dir * reach, -dir, WALL, gapOut);
     if (gap == 0.0) {
       vec3 p = ro + dir * a;
-      vec3 n = uCube * -wallNormal(p);
+      vec3 n = uTurn * -wallNormal(p);
       float length_ = b - a;
       float edge = smoothstep(WALL * 1.6, WALL * 6.0, length_);
       color *= mix(vec3(1.0), vec3(0.80, 0.84, 0.84), edge);
@@ -149,7 +148,7 @@ const jellyFragment = /* glsl */ `
 
   void main() {
     vec3 rd = eyeRay(vUv);
-    vec3 ro = uEye * uCube, dir = rd * uCube;
+    vec3 ro = uEye * uTurn, dir = rd * uTurn;
     float gap;
     float entry = trace(ro, dir, 0.0, gap);
     if (gap > 0.0) {
@@ -199,7 +198,7 @@ const glassFragment = /* glsl */ `
   void main() {
     vec3 rd = eyeRay(vUv);
     vec3 color = texture(uBackdrop, vUv).rgb;
-    vec3 ro = uEye * uCube, dir = rd * uCube;
+    vec3 ro = uEye * uTurn, dir = rd * uTurn;
     float gap;
     float outer = trace(ro, dir, WALL, gap);
     // Rays that miss by less than a pixel blend, which smooths the outline.
@@ -208,7 +207,7 @@ const glassFragment = /* glsl */ `
     if (cover > 0.0) {
       vec3 p = ro + dir * outer;
       vec3 nLocal = wallNormal(p);
-      vec3 n = uCube * nLocal;
+      vec3 n = uTurn * nLocal;
       float gapIn, gapOut;
       float inner = trace(ro, dir, 0.0, gapIn);
       float reach = 2.0 * length(uEye);
@@ -236,7 +235,7 @@ const glassFragment = /* glsl */ `
       float f = fresnel(dot(n, -rd));
       glass = mix(glass, studio(reflect(rd, n)), f);
       if (gapIn == 0.0) {
-        vec3 back = uCube * wallNormal(ro + dir * inner);
+        vec3 back = uTurn * wallNormal(ro + dir * inner);
         glass += studio(reflect(rd, back)) * fresnel(dot(back, -rd)) * 0.45 * (1.0 - f) * (1.0 - rim);
       }
       color = mix(color, glass, cover);
@@ -248,7 +247,7 @@ const glassFragment = /* glsl */ `
   }`;
 
 export class JellyRenderer {
-  constructor(renderer, geometry) {
+  constructor(renderer) {
     this.renderer = renderer;
     renderer.autoClear = false;
 
@@ -271,9 +270,12 @@ export class JellyRenderer {
     const view = {
       uEye: { value: new Vector3() },
       uInverseViewProjection: { value: new Matrix4() },
-      uCube: { value: new Matrix3() },
+      uTurn: { value: new Matrix3() },
       uResolution: { value: new Vector2() },
       uPixel: { value: 0 },
+      uFrom: { value: 0 },
+      uTo: { value: 0 },
+      uBlend: { value: 1 },
     };
     this.view = view;
     this.viewProjection = { value: new Matrix4() };
@@ -313,7 +315,7 @@ export class JellyRenderer {
           in vec3 vAbsorption;
           out vec4 outColor;
           void main() {
-            // Measured from the cube's centre, to keep the numbers small.
+            // Measured from the centre, to keep the numbers small.
             float d = ${distance};
             outColor = vec4(vAbsorption, 1.0) * (gl_FrontFacing ? -d : d);
           }`,
@@ -324,7 +326,7 @@ export class JellyRenderer {
     });
 
     [this.surfaceScene, this.depthScene, this.shadowScene] = [surfaceMaterial, depthMaterial, shadowMaterial].map((material) => {
-      const mesh = new Mesh(geometry, material);
+      const mesh = new Mesh(undefined, material);
       mesh.frustumCulled = false;
       return new Scene().add(mesh);
     });
@@ -354,14 +356,21 @@ export class JellyRenderer {
     this.view.uResolution.value.set(width, height);
   }
 
-  /** @param cube the cube's local-to-world rotation, row by row */
-  render(camera, cube) {
+  setGeometry(geometry) {
+    for (const scene of [this.surfaceScene, this.depthScene, this.shadowScene]) scene.children[0].geometry = geometry;
+  }
+
+  /** @param rotation the glass's local-to-world rotation, row by row */
+  render(camera, container, rotation) {
     const { renderer, view } = this;
     camera.updateMatrixWorld();
     this.viewProjection.value.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     view.uInverseViewProjection.value.copy(this.viewProjection.value).invert();
     view.uEye.value.copy(camera.position);
-    view.uCube.value.set(...cube);
+    view.uTurn.value.set(...rotation);
+    view.uFrom.value = SHAPE_NAMES.indexOf(container.from);
+    view.uTo.value = SHAPE_NAMES.indexOf(container.to);
+    view.uBlend.value = container.blend;
     view.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / view.uResolution.value.y;
 
     renderer.setClearColor(0x000000, 0);

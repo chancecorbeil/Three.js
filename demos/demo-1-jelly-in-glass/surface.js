@@ -3,9 +3,15 @@
 // glass and each other where the physics says they touch.
 
 import { BufferAttribute, BufferGeometry, DynamicDrawUsage } from 'three';
-import { skin } from './physics.js';
 
-function subdivision() {
+const subdivisions = new WeakMap();
+
+function subdivide(skin) {
+  if (!subdivisions.has(skin)) subdivisions.set(skin, buildSubdivision(skin));
+  return subdivisions.get(skin);
+}
+
+function buildSubdivision(skin) {
   const { count, edges, triangles } = skin;
   const neighbours = Array.from({ length: count }, () => []);
   const middle = new Map();
@@ -24,11 +30,12 @@ function subdivision() {
   return { neighbours, faces, count: count + edges.length };
 }
 
-const fine = subdivision();
-
 export class BlobSurface {
-  constructor(bodies) {
+  constructor({ bodies, skin }) {
     this.bodies = bodies;
+    this.skin = skin;
+    this.fine = subdivide(skin);
+    const { fine } = this;
     const total = bodies.length * fine.count;
     this.position = new BufferAttribute(new Float32Array(total * 3), 3).setUsage(DynamicDrawUsage);
     this.normal = new BufferAttribute(new Float32Array(total * 3), 3).setUsage(DynamicDrawUsage);
@@ -47,6 +54,7 @@ export class BlobSurface {
   /** How strongly blob `b` soaks up red, green and blue per unit of depth. */
   setAbsorption(b, rgb) {
     const { array } = this.absorption;
+    const { fine } = this;
     const start = b * fine.count * 3;
     for (let i = 0; i < fine.count * 3; i++) array[start + i] = rgb[i % 3];
     this.absorption.needsUpdate = true;
@@ -55,7 +63,8 @@ export class BlobSurface {
   update(x) {
     const p = this.position.array;
     const n = this.normal.array;
-    const { neighbours, faces, count } = fine;
+    const { skin } = this;
+    const { neighbours, faces, count } = this.fine;
     n.fill(0);
 
     this.bodies.forEach((body, b) => {

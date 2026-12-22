@@ -13,13 +13,16 @@ canvas:focus-visible { outline: 2px solid var(--ink); outline-offset: -4px; }
 fieldset { display: flex; gap: 4px; margin: 0; padding: 0; border: 0; }
 legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-.swatch { display: grid; place-items: center; width: 40px; height: 40px; cursor: pointer; }
-.swatch input { position: absolute; opacity: 0; pointer-events: none; }
-.swatch span { width: 22px; height: 22px; border-radius: 50%; background: var(--c); outline: 2px solid transparent; outline-offset: 3px; }
-.swatch :checked + span { outline-color: var(--ink); }
-.swatch :focus-visible + span { outline: 3px dashed var(--ink); }
+.choice { position: relative; display: grid; place-items: center; width: 40px; height: 40px; cursor: pointer; }
+.choice input { position: absolute; opacity: 0; pointer-events: none; }
+.choice .dot { width: 22px; height: 22px; border-radius: 50%; outline: 2px solid transparent; outline-offset: 3px; }
+.choice :checked + .dot { outline-color: var(--ink); }
+.choice svg { width: 24px; height: 24px; padding: 5px; border-radius: 9px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; }
+.choice :checked + svg { background: var(--ink); color: var(--floor); }
+.choice :focus-visible + * { outline: 3px dashed var(--ink); outline-offset: 3px; }
 
-label:not(.swatch) { display: flex; align-items: center; gap: 10px; }
+label:not(.choice) { display: flex; align-items: center; gap: 10px; }
+output { min-width: 2ch; font-variant-numeric: tabular-nums; }
 input[type='range'] { width: 110px; height: 28px; margin: 0; accent-color: var(--ink); }
 
 #message { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; font-size: 18px; }
