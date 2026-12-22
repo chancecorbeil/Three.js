@@ -4,12 +4,14 @@
 // Lengths are in grid units: neighbouring snakes are one unit apart.
 
 export const HEAD = 2; // the part of a snake drawn by the head mesh, not the strand
-export const FLOOR = -0.62; // the snakes far below, seen through any crack
+export const FLOOR = -0.75; // the snakes far below, seen through any crack
 
 const shape = /* glsl */ `
   // Width and height of a head and neck, every quarter unit from the nose.
   const float WIDE[11] = float[](0.40, 0.54, 0.68, 0.86, 0.97, 0.92, 0.76, 0.67, 0.66, 0.68, 0.71);
   const float TALL[11] = float[](0.34, 0.46, 0.60, 0.70, 0.72, 0.68, 0.62, 0.60, 0.62, 0.66, 0.70);
+
+  float bodyHeight(float halfWidth) { return 0.12 + 0.36 * halfWidth; }
 
   // Half width and height at distance d behind the nose, as a share of the full body.
   vec2 bodyShape(float d, float body) {
@@ -25,7 +27,7 @@ const shape = /* glsl */ `
     } else {
       size = mix(vec2(0.68, 0.66), vec2(1.0), smoothstep(2.0, 5.5, d));
     }
-    float tail = clamp((body - d) / min(4.5, body * 0.45), 0.0, 1.0);
+    float tail = clamp((body - d) / min(4.5, body * 0.34), 0.0, 1.0);
     return size * max(pow(tail, 0.7), 0.02);
   }
 `;
@@ -107,7 +109,7 @@ export const vertexShader = /* glsl */ `
     vec3 up = cross(side, forward);
     vForward = forward;
 
-    vec2 full = vec2(point.w, 0.12 + 0.44 * point.w);
+    vec2 full = vec2(point.w, bodyHeight(point.w));
     vec2 size = full * bodyShape(behind, body);
     vec2 before = full * bodyShape(behind - 0.02, body);
     vec2 after = full * bodyShape(behind + 0.02, body);
@@ -117,8 +119,9 @@ export const vertexShader = /* glsl */ `
     vec2 ring = vec2(sin(angle), cos(angle));
     vec2 across = ring * size;
     vec3 normal = side * ring.x / size.x + up * ring.y / size.y
-      + forward * (ring.x * ring.x * slope.x / size.x + ring.y * ring.y * slope.y / size.y);
-    vec3 center = point.xyz;
+      + forward * (ring.x * ring.x * slope.x / size.x + ring.y * (ring.y + 1.0) * slope.y / size.y);
+    // Thin necks and tails rest on what is below them instead of floating.
+    vec3 center = point.xyz + up * (size.y - full.y);
     #ifdef IS_HEAD
       if (vPart == 1) {
         // Eyes sit in the side of the head, 0.62 behind the nose.
@@ -194,10 +197,20 @@ export const shadeShader = /* glsl */ `
     vec2 way = normalize(LIGHT.xy);
     float climb = LIGHT.z / length(LIGHT.xy);
     float light = 1.0;
-    for (int i = 0; i < 16; i++) {
-      float t = 0.05 + 1.25 * (float(i) + jitter) / 16.0;
+    for (int i = 0; i < 20; i++) {
+      float t = 0.04 + 1.3 * (float(i) + 0.35 * jitter) / 20.0;
       float clear = z + 0.02 + t * climb - texture(uHeight, vUv + way * t * unit).x;
-      light = min(light, 0.5 + 3.2 * clear / (t + 0.12));
+      light = min(light, 0.5 + 2.4 * clear / (t + 0.14));
+    }
+
+    // Where two bodies touch, the surface folds into a crease. Darken it softly.
+    float crease = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float angle = 0.7854 * (float(i) + jitter);
+      vec2 o = vec2(cos(angle), sin(angle)) * unit;
+      float near = 0.5 * (texture(uHeight, vUv + o * 0.05).x + texture(uHeight, vUv - o * 0.05).x) - z;
+      float wide = 0.5 * (texture(uHeight, vUv + o * 0.12).x + texture(uHeight, vUv - o * 0.12).x) - z;
+      crease += clamp(near * 14.0, 0.0, 1.0) + clamp(wide * 6.0, 0.0, 1.0);
     }
 
     float blocked = 0.0;
@@ -207,7 +220,7 @@ export const shadeShader = /* glsl */ `
       float rise = texture(uHeight, vUv + vec2(cos(angle), sin(angle)) * r * unit).x - z;
       blocked += clamp(rise / (r + 0.08) - 0.05, 0.0, 1.4);
     }
-    outColor = vec4(clamp(light, 0.0, 1.0), exp(-3.4 * blocked / 14.0), z, 1.0);
+    outColor = vec4(clamp(light, 0.0, 1.0), exp(-3.4 * blocked / 14.0 - 1.6 * crease / 16.0), z, 1.0);
   }
 `;
 
@@ -408,24 +421,23 @@ const skin = /* glsl */ `
     return o;
   }
 
-  // Light and shade at a spot, taken only from the same height, so the edge of
-  // one snake never smears onto the next.
+  // Light and shade at a spot, blended over its neighbours in the map. Lower
+  // ones hardly count, so shade never creeps onto the edge of the body on top.
+  // Higher ones mean the spot is tucked under a body, and count as dark.
   vec2 readShade(vec3 p) {
     vec2 size = vec2(textureSize(uShade, 0));
     vec2 x = (p.xy / uHalf * 0.5 + 0.5) * size - 0.5;
-    vec2 i = floor(x), f = x - i;
+    vec2 middle = floor(x + 0.5), f = x - middle;
     vec3 sum = vec3(0.0);
-    float above = 9.0;
-    for (int n = 0; n < 4; n++) {
-      vec2 o = vec2(n & 1, n >> 1);
-      vec3 s = texelFetch(uShade, ivec2(clamp(i + o, vec2(0.0), size - 1.0)), 0).xyz;
-      float w = (o.x > 0.5 ? f.x : 1.0 - f.x) * (o.y > 0.5 ? f.y : 1.0 - f.y);
-      w = (w + 0.002) / (0.002 + abs(s.z - p.z));
-      sum += vec3(s.xy, 1.0) * w;
-      above = min(above, s.z - p.z);
+    for (int n = 0; n < 9; n++) {
+      vec2 o = vec2(n % 3, n / 3) - 1.0;
+      vec3 s = texelFetch(uShade, ivec2(clamp(middle + o, vec2(0.0), size - 1.0)), 0).xyz;
+      vec2 near = 1.5 - abs(o - f);
+      float rise = s.z - p.z;
+      float w = max(near.x, 0.0) * max(near.y, 0.0) * 0.02 / (0.02 + max(-rise - 0.02, 0.0));
+      sum += vec3(s.xy * mix(1.0, 0.1, smoothstep(0.04, 0.2, rise)), 1.0) * (w + 1e-5);
     }
-    // Tucked under another body, where the map from above can't see: dark.
-    return sum.xy / sum.z * mix(1.0, 0.12, smoothstep(0.06, 0.22, above));
+    return sum.xy / sum.z;
   }
 
   vec3 surroundings(vec3 r) {
@@ -454,9 +466,9 @@ const skin = /* glsl */ `
     // The flanks turn away into the pile, where little light reaches.
     float flank = smoothstep(-0.1, 0.6, smoothNormal.z);
     ao *= flank;
-    ao *= mix(0.45, 1.0, smoothstep(-0.25, 0.45, p.z));
+    ao *= mix(0.55, 1.0, smoothstep(-0.3, 0.45, p.z));
     vec3 warm = vec3(1.0, 0.9, 0.76) * 2.7 * mix(0.35, 1.0, flank);
-    vec3 sky = mix(vec3(0.10, 0.07, 0.07), vec3(0.27, 0.34, 0.45), 0.5 + 0.5 * n.z);
+    vec3 sky = mix(vec3(0.17, 0.13, 0.12), vec3(0.38, 0.46, 0.58), 0.5 + 0.5 * n.z);
     vec3 result = color * (warm * nl * sun * mix(0.55, 1.0, shade.y) * mix(open, 1.0, 0.4) + sky * ao);
     // Light that has bounced off the skin itself keeps creases rich, not grey.
     result += color * color * 0.3 * ao;
@@ -512,7 +524,7 @@ export const snakeShader = /* glsl */ `
       Surface o;
       o = scales(k, behind, vAngle, fineness);
       // Whole scales take over from the plates, further forward at the sides.
-      if (o.start < 1.12 - 0.3 * vAngle * vAngle) o = plates(k, behind, vAngle, 0.57 * bodyShape(behind, 99.0).x);
+      if (o.start < 1.12 - 0.3 * vAngle * vAngle) o = plates(k, behind, vAngle, 0.53 * bodyShape(behind, 99.0).x);
       k.sheen *= smoothstep(0.7, 2.0, behind) * 0.8 + 0.2;
     #else
       Surface o = scales(k, behind, vAngle, fineness);
@@ -557,7 +569,7 @@ export const floorShader = /* glsl */ `
     vec3 side = vec3(-0.6, 0.8, 0.0), along = vec3(0.8, 0.6, 0.0);
     vec3 n = normalize(side * x + vec3(0.0, 0.0, sqrt(1.0 - x * x * 0.98)));
     vec3 bumped = normalize(n - side * o.slope.x - along * way * o.slope.y);
-    vec2 shade = readShade(vPosition) * vec2(1.0, 1.5) * (1.0 - 0.8 * x * x * x * x);
+    vec2 shade = readShade(vPosition) * vec2(1.3, 2.4) * (1.0 - 0.8 * x * x * x * x);
     outColor = vec4(finish(lit(o.color, bumped, n, vPosition, o.gloss, k.sheen, o.random, shade, o.open)), 1.0);
   }
 `;
