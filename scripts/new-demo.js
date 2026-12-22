@@ -1,8 +1,9 @@
-// npm run new <folder-name> ["Title"]
+// npm run new <folder-name> ["Title"]         a plain scene
+// npm run new:studio <folder-name> ["Title"]  the lit studio
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-const [name, given] = process.argv.slice(2);
+const [template, name, given] = process.argv.slice(2);
 if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name ?? '')) {
   console.error('Give the demo a folder name in lowercase with dashes, such as: npm run new liquid-metal "Liquid metal"');
   process.exit(1);
@@ -17,7 +18,7 @@ if (existsSync(folder)) {
 
 const spaced = name.replaceAll('-', ' ');
 const title = (given ?? spaced[0].toUpperCase() + spaced.slice(1)).replace(/&/g, '&amp;').replace(/</g, '&lt;');
-cpSync(resolve(demos, '_template'), folder, { recursive: true });
+cpSync(resolve(demos, template), folder, { recursive: true });
 const page = resolve(folder, 'index.html');
 writeFileSync(page, readFileSync(page, 'utf8').replace(/<title>.*<\/title>/, () => `<title>${title}</title>`));
 console.log(`Created demos/${name}. Run npm run dev, then start in demos/${name}/main.js.`);
