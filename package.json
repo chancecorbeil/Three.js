@@ -1,0 +1,18 @@
+{
+  "name": "three-demos",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "new": "node scripts/new-demo.js _template",
+    "new:studio": "node scripts/new-demo.js _studio-template"
+  },
+  "dependencies": {
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "vite": "^8.4.5"
+  }
+}
