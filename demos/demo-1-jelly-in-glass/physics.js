@@ -13,14 +13,19 @@ const MAX_SPEED = 10;
 const START_SCALE = 0.08;
 const SWELL_TIME = 1.1;
 export const SHRINK_TIME = 0.4;
+const FULLEST = 0.92; // round blobs squeezed beyond this only jitter
+const FILL_SPEED = 5; // how quickly blobs follow the fill setting, per second
 
 const GRID_HALF = 2;
+const MIN_CELL = 0.1;
+const MAX_GRID = Math.ceil((2 * GRID_HALF) / MIN_CELL);
+const PAIR_MARGIN = 0.02; // how much closer two particles may come within a frame
 const smooth = (t) => t * t * (3 - 2 * t);
 
 const skins = new Map();
 
 /** More blobs means smaller ones, which need fewer particles each. */
-function skinFor(count) {
+export function skinFor(count) {
   const detail = count <= 9 ? 5 : count <= 13 ? 4 : count <= 24 ? 3 : count <= 60 ? 2 : 1;
   if (!skins.has(detail)) skins.set(detail, buildSkin(detail));
   return skins.get(detail);
@@ -77,11 +82,11 @@ function volumeOf(x, offset, triangles) {
 
 export class SoftBodies {
   /**
-   * @param blobs [{ shape, radius, position: [x, y, z] }], positions in the container's own frame
+   * @param blobs [{ shape, radius, maxRadius, position: [x, y, z] }], positions in the container's own frame
    * @param container the glass they are in
    * @param rotation the container's orientation, a local-to-world matrix row by row; turned in place
    */
-  constructor(blobs, container, rotation) {
+  constructor(blobs, container, rotation, fill) {
     this.skin = skinFor(blobs.length);
     // Small blobs settle quickly, so a crowd can take bigger steps.
     this.substeps = blobs.length <= 24 ? 8 : blobs.length <= 60 ? 6 : 5;
@@ -97,14 +102,16 @@ export class SoftBodies {
 
     this.spin = [0, 0, 0];
     this.softness = 0.5;
+    /** Share of the space inside that the jelly takes up. */
+    this.fill = fill;
     this.time = 0;
     this.shrinkingSince = null;
 
     this.bodies = blobs.map((blob, i) => this.#createBody(blob, i));
 
-    this.cell = 2 * Math.max(...this.bodies.map((b) => b.particleRadius)) + 0.02;
-    this.gridSize = Math.ceil((2 * GRID_HALF) / this.cell);
-    this.cellStart = new Int32Array(this.gridSize ** 3 + 1);
+    /** How far each particle can still move before it could reach the glass. */
+    this.clearance = new Float64Array(this.total);
+    this.cellStart = new Int32Array(MAX_GRID ** 3 + 1);
     this.cellItems = new Int32Array(this.total);
     this.cellOf = new Int32Array(this.total);
     this.sorted = new Float64Array(this.total * 4);
@@ -112,7 +119,12 @@ export class SoftBodies {
     this.pairCount = 0;
   }
 
-  #createBody({ shape, radius, position: [px, py, pz] }, index) {
+  #fillScale({ radius, maxRadius }) {
+    return Math.min(maxRadius / radius, Math.cbrt(Math.min(this.fill, FULLEST)));
+  }
+
+  #createBody(blob, index) {
+    const { shape, radius, position: [px, py, pz] } = blob;
     const { skin, rotation: r } = this;
     const n = skin.count;
     const position = [0, 3, 6].map((k) => r[k] * px + r[k + 1] * py + r[k + 2] * pz);
@@ -146,6 +158,7 @@ export class SoftBodies {
     for (let i = 0; i < n * 3; i++) this.x[start * 3 + i] = rest[i] * START_SCALE + position[i % 3];
 
     return {
+      blob,
       start,
       rest,
       particleRadius,
@@ -156,6 +169,7 @@ export class SoftBodies {
       stretchCount: stretch.length,
       delay: (index / this.total) * n * 0.4,
       scale: START_SCALE,
+      filled: this.#fillScale(blob),
       orientation: [0, 0, 0, 1],
       matrix: new Float64Array(9),
     };
@@ -172,18 +186,24 @@ export class SoftBodies {
   step(dt) {
     const h = dt / this.substeps;
     this.time += dt;
+    let largest = 0;
+    const follow = 1 - Math.exp(-FILL_SPEED * dt);
     for (const body of this.bodies) {
+      body.filled += (this.#fillScale(body.blob) - body.filled) * follow;
       if (this.shrinkingSince === null) {
         const t = Math.min(1, Math.max(0, (this.time - body.delay) / SWELL_TIME));
-        body.scale = START_SCALE + (1 - START_SCALE) * smooth(t);
+        body.scale = START_SCALE + (body.filled - START_SCALE) * smooth(t);
       } else {
         const t = Math.min(1, (this.time - this.shrinkingSince) / SHRINK_TIME);
         body.scale = body.fullScale + (START_SCALE - body.fullScale) * smooth(t);
       }
-      this.radius.fill(body.particleRadius * body.scale, body.start, body.start + this.skin.count);
+      const radius = body.particleRadius * body.scale;
+      largest = Math.max(largest, radius);
+      this.radius.fill(radius, body.start, body.start + this.skin.count);
     }
 
-    this.#findPairs();
+    this.#findPairs(Math.max(MIN_CELL, 2 * largest + PAIR_MARGIN));
+    this.clearance.fill(0);
     for (let s = 0; s < this.substeps; s++) {
       this.#turnContainer(h);
       this.#predict(h);
@@ -354,18 +374,20 @@ export class SoftBodies {
   }
 
   /** Once a frame, list particles of different blobs that are close enough to meet. */
-  #findPairs() {
-    const { x, cellStart, cellItems, cellOf, gridSize: g, cell, total } = this;
+  #findPairs(cell) {
+    const { x, cellStart, cellItems, cellOf, radius, total } = this;
+    const g = Math.ceil((2 * GRID_HALF) / cell);
+    const cells = g ** 3 + 1;
     const n = this.skin.count;
     const perCell = 1 / cell;
     const index = (value) => Math.min(g - 1, Math.max(0, ((value + GRID_HALF) * perCell) | 0));
-    cellStart.fill(0);
+    cellStart.fill(0, 0, cells);
     for (let i = 0; i < total; i++) {
       const c = (index(x[i * 3 + 2]) * g + index(x[i * 3 + 1])) * g + index(x[i * 3]);
       cellOf[i] = c;
       cellStart[c]++;
     }
-    for (let c = 1; c < cellStart.length; c++) cellStart[c] += cellStart[c - 1];
+    for (let c = 1; c < cells; c++) cellStart[c] += cellStart[c - 1];
     for (let i = 0; i < total; i++) cellItems[--cellStart[cellOf[i]]] = i;
 
     // Lay the particles out cell by cell, so neighbours sit together in memory.
@@ -378,11 +400,11 @@ export class SoftBodies {
       sorted[k * 4 + 3] = (i / n) | 0;
     }
 
-    const reach = cell * cell;
     let count = 0;
     for (let k = 0; k < total; k++) {
       const px = sorted[k * 4], py = sorted[k * 4 + 1], pz = sorted[k * 4 + 2], body = sorted[k * 4 + 3];
       const x0 = index(px), y0 = index(py), z0 = index(pz);
+      const near = radius[cellItems[k]] + PAIR_MARGIN;
       const fromX = Math.max(0, x0 - 1);
       const toX = Math.min(g - 1, x0 + 1);
       // Only look ahead, in the rest of this row and the rows after it, so
@@ -394,7 +416,8 @@ export class SoftBodies {
           for (let m = cz === z0 && cy === y0 ? k + 1 : cellStart[row + fromX]; m < end; m++) {
             if (sorted[m * 4 + 3] === body) continue;
             const dx = sorted[m * 4] - px, dy = sorted[m * 4 + 1] - py, dz = sorted[m * 4 + 2] - pz;
-            if (dx * dx + dy * dy + dz * dz > reach) continue;
+            const reach = near + radius[cellItems[m]];
+            if (dx * dx + dy * dy + dz * dz > reach * reach) continue;
             if (count + 2 > this.pairs.length) {
               const larger = new Int32Array(this.pairs.length * 2);
               larger.set(this.pairs);
@@ -431,12 +454,20 @@ export class SoftBodies {
   }
 
   #solveWalls(h) {
-    const { x, prev, rotation: r, radius, total, container } = this;
+    const { x, prev, rotation: r, radius, total, container, clearance } = this;
     const [wx, wy, wz] = this.spin;
     const n = [0, 0, 0];
+    // The farthest any point of the glass moves in this substep.
+    const wallTravel = Math.hypot(wx, wy, wz) * h * GRID_HALF;
     for (let p = 0; p < total; p++) {
       const i = p * 3;
       const px = x[i], py = x[i + 1], pz = x[i + 2];
+      if (clearance[p] > 0) {
+        // Well inside: skip the wall until it could have been reached.
+        const dx = px - prev[i], dy = py - prev[i + 1], dz = pz - prev[i + 2];
+        clearance[p] -= Math.sqrt(dx * dx + dy * dy + dz * dz) + wallTravel;
+        if (clearance[p] > 0) continue;
+      }
       const depth =
         container.wall(
           r[0] * px + r[3] * py + r[6] * pz,
@@ -444,7 +475,10 @@ export class SoftBodies {
           r[2] * px + r[5] * py + r[8] * pz,
           n,
         ) + radius[p];
-      if (depth <= 0) continue;
+      if (depth <= 0) {
+        clearance[p] = -depth;
+        continue;
+      }
       const nx = r[0] * n[0] + r[1] * n[1] + r[2] * n[2];
       const ny = r[3] * n[0] + r[4] * n[1] + r[5] * n[2];
       const nz = r[6] * n[0] + r[7] * n[1] + r[8] * n[2];

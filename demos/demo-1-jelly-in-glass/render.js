@@ -18,7 +18,7 @@ import { blurGLSL, finishGLSL } from '../../shared/glsl.js';
 import { SHAPE_NAMES, containerGLSL } from './container.js';
 import { DIRECTIONS, lightsGLSL } from './lights.js';
 
-const SHADOW_SIZE = 512;
+const SHADOW_SIZE = 256;
 const SHADOW_REACH = 2.1;
 
 const jellyVertex = /* glsl */ `
@@ -103,7 +103,7 @@ const backdropFragment = /* glsl */ `
     vec3 light = vec3(1.0);
     vec3 s = (uLightMatrix[i] * vec4(p, 1.0)).xyz * 0.5 + 0.5;
     if (all(greaterThan(s.xy, vec2(0.0))) && all(lessThan(s.xy, vec2(1.0)))) {
-      vec4 soaked = max(blurred(shadow, s.xy, 20.0), 0.0);
+      vec4 soaked = max(blurred(shadow, s.xy, 10.0), 0.0);
       // Milky jelly sends some light back, and what passes takes its colour.
       vec3 through = exp(-soaked.rgb * 0.5) * exp(-soaked.a * 0.12);
       light = through * (0.76 + 0.24 * glassShadow(p, PANEL_DIR[i]));
@@ -177,7 +177,7 @@ const jellyFragment = /* glsl */ `
     vec3 right = normalize(cross(rd, vec3(0.0, 1.0, 0.0)));
     vec3 up = cross(right, rd);
     vec2 bend = -vec2(dot(n, right), dot(n, up)) * min(thick, 0.8) * 0.09;
-    vec3 behind = blurred(uBackdrop, vUv + bend * vec2(uResolution.y / uResolution.x, 1.0), thick * 14.0).rgb;
+    vec3 behind = blurred(uBackdrop, vUv + bend * vec2(uResolution.y / uResolution.x, 1.0), thick * 7.0).rgb;
     vec3 color = behind * exp(-soaked.rgb);
 
     // Milk: light that scatters inside and comes back in the jelly's colour.
@@ -381,7 +381,9 @@ export class JellyRenderer {
   }
 
   setSize(width, height) {
-    for (const target of [this.surface, this.depth, this.backdrop, this.jelly]) target.setSize(width, height);
+    for (const target of [this.surface, this.depth, this.jelly]) target.setSize(width, height);
+    // Nothing in the backdrop is sharp, so half the resolution is plenty.
+    this.backdrop.setSize(Math.ceil(width / 2), Math.ceil(height / 2));
     this.view.uResolution.value.set(width, height);
   }
 

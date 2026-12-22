@@ -1,11 +1,10 @@
 import { Color, Matrix4, PerspectiveCamera, Vector3, WebGLRenderer } from 'three';
-import { createBlobs } from './blobs.js';
-import { Container, SHAPE_NAMES } from './container.js';
+import { SHAPE_NAMES } from './container.js';
 import { Lights } from './lights.js';
 import { PALETTES } from './palettes.js';
-import { SHRINK_TIME, SoftBodies } from './physics.js';
 import { JellyRenderer } from './render.js';
-import { BlobSurface } from './surface.js';
+import { AdaptiveResolution } from './resolution.js';
+import { BlobMesh } from './surface.js';
 
 const STEP = 1 / 60;
 const MAX_SPIN = 7;
@@ -17,52 +16,14 @@ function start() {
 
   const lights = new Lights();
   const view = new JellyRenderer(renderer, lights);
-  // Begin a little turned, so the cube shows three faces.
-  const rotation = Float64Array.from(
-    new Matrix4().makeRotationY(0.62).transpose().elements.filter((_, i) => i % 4 < 3 && i < 12),
-  );
   const chosen = { shape: SHAPE_NAMES[0], count: 7, palette: Object.keys(PALETTES)[0] };
-  const container = new Container(chosen.shape);
-  let bodies;
-  let surface;
-
+  let mesh;
   const paint = () => {
     const { colors, milk } = PALETTES[chosen.palette];
     view.look.uMilk.value = milk;
-    bodies.bodies.forEach((_, i) => {
+    for (let i = 0; i < (mesh?.blobs ?? 0); i++) {
       const { r, g, b } = new Color(colors[i % colors.length]);
-      surface.setAbsorption(i, [r, g, b].map((c) => -Math.log(Math.max(c, 0.004)) * 1.5));
-    });
-  };
-  const fill = () => {
-    surface?.geometry.dispose();
-    bodies = new SoftBodies(createBlobs(chosen.shape, chosen.count), container, rotation);
-    bodies.softness = chosen.softness;
-    surface = new BlobSurface(bodies);
-    view.setGeometry(surface.geometry);
-    paint();
-  };
-
-  // A new set never cuts in: the old blobs shrink away while the glass
-  // changes shape, then the new ones swell into place.
-  let changing = null;
-  const change = () => {
-    changing ??= 0;
-    bodies.shrink();
-  };
-  const advanceChange = (dt) => {
-    if (changing === null) return;
-    if (container.blend >= 1 && container.to !== chosen.shape) {
-      container.from = container.to;
-      container.to = chosen.shape;
-      container.blend = 0;
-      changing = 0;
-    }
-    changing = Math.min(1, changing + dt / SHRINK_TIME);
-    if (container.blend < 1) container.blend = changing * changing * (3 - 2 * changing);
-    if (changing === 1 && container.to === chosen.shape) {
-      changing = null;
-      fill();
+      mesh.setAbsorption(i, [r, g, b].map((c) => -Math.log(Math.max(c, 0.004)) * 1.5));
     }
   };
 
@@ -76,23 +37,24 @@ function start() {
     camera.position.copy(direction).multiplyScalar(distance);
     camera.lookAt(0, -0.22, 0);
   };
+  const resolution = new AdaptiveResolution();
   const resize = () => {
     const { clientWidth: w, clientHeight: h } = canvas;
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * resolution.scale);
     renderer.setSize(w, h, false);
     view.setSize(canvas.width, canvas.height);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     placeCamera();
   };
-  new ResizeObserver(resize).observe(canvas);
+  new ResizeObserver(() => {
+    resolution.reset();
+    resize();
+  }).observe(canvas);
   resize();
 
   bindControls(chosen, {
     palette: paint,
-    shape: change,
-    count: change,
-    softness: () => (bodies.softness = chosen.softness),
     frost: () => (view.look.uFrost.value = chosen.frost),
   });
 
@@ -104,30 +66,64 @@ function start() {
   });
 
   view.look.uFrost.value = chosen.frost;
-  fill();
-  let last = 0;
-  let owed = 0;
-  let cost = 0; // recent time one physics step takes, in seconds
-  renderer.setAnimationLoop((now) => {
-    // After a pause or a slow frame, carry on rather than catch up.
-    // If the physics can't keep up, it runs in slow motion, not in jerks.
-    owed = Math.min(owed + (now - last) / 1000, cost > 0.6 * STEP ? STEP : 2 * STEP);
-    last = now;
-    while (owed >= STEP) {
-      advanceChange(STEP);
-      lights.update(STEP);
-      bodies.spin = turn.spin(STEP);
-      const began = performance.now();
-      bodies.step(STEP);
-      cost += ((performance.now() - began) / 1000 - cost) * 0.1;
-      owed -= STEP;
+
+  // The physics runs in its own thread, one request at a time, while the page
+  // keeps drawing the latest reply.
+  const physics = new Worker(new URL('./simulation.worker.js', import.meta.url), { type: 'module' });
+  physics.addEventListener('error', fail);
+  let state = null;
+  let spare = null;
+  let waiting = false;
+  let stepTime = 0;
+  const ask = (steps) => {
+    waiting = true;
+    const { shape, count, fill, softness } = chosen;
+    physics.postMessage(
+      {
+        settings: { shape, count, fill, softness },
+        spin: turn.spin(steps * STEP), steps, dt: STEP, spare,
+        // Begin a little turned, so the cube shows three faces.
+        rotation: new Matrix4().makeRotationY(0.62).transpose().elements.filter((_, i) => i % 4 < 3 && i < 12),
+      },
+      spare?.map(({ buffer }) => buffer) ?? [],
+    );
+    spare = null;
+  };
+  physics.addEventListener('message', ({ data }) => {
+    waiting = false;
+    state = data;
+    stepTime += (data.stepTime - stepTime) * 0.1;
+    if (mesh?.blobs !== data.count) {
+      mesh?.geometry.dispose();
+      mesh = new BlobMesh(data.count);
+      view.setGeometry(mesh.geometry);
+      paint();
     }
-    surface.update(bodies.x);
-    view.render(camera, container, rotation);
+    spare = mesh.swap(data.position, data.normal);
+  });
+
+  let last = 0;
+  let owed = STEP;
+  renderer.setAnimationLoop((now) => {
+    const elapsed = (now - last) / 1000;
+    last = now;
+    // After a pause, carry on rather than catch up. If the physics can't keep
+    // up, it runs in slow motion, not in jerks.
+    owed = Math.min(owed + elapsed, stepTime > 0.8 * STEP ? STEP : 3 * STEP);
+    // Allow for frames that arrive a hair early.
+    const steps = Math.floor(owed / STEP + 0.05);
+    if (!waiting && steps > 0) {
+      owed -= steps * STEP;
+      ask(steps);
+    }
+    if (!state) return;
+    lights.update(Math.min(elapsed, 0.1));
+    view.render(camera, state.container, state.rotation);
+    if (resolution.frame(elapsed)) resize();
   });
 }
 
-/** Wires each control to its entry in `chosen`, then calls `on[name]()`. */
+/** Wires each control to its entry in `chosen`, then calls `on[name]()`, if there is one. */
 function bindControls(chosen, on) {
   // Enter in the number box must not reload the page.
   document.querySelector('#controls').addEventListener('submit', (e) => e.preventDefault());
@@ -144,7 +140,7 @@ function bindControls(chosen, on) {
       input.setAttribute('aria-label', option);
       input.addEventListener('change', () => {
         chosen[name] = option;
-        on[name]();
+        on[name]?.();
       });
       label.append(input, mark(option));
       document.querySelector(`#${name}`).append(label);
@@ -158,12 +154,14 @@ function bindControls(chosen, on) {
   });
   choices('shape', SHAPE_NAMES, (option) => icons.querySelector(`[data-shape="${option}"]`).cloneNode(true));
 
-  for (const name of ['softness', 'frost']) {
+  for (const name of ['fill', 'softness', 'frost']) {
     const input = document.querySelector(`#${name}`);
+    const output = document.querySelector(`output[for="${name}"]`);
     chosen[name] = input.valueAsNumber;
     input.addEventListener('input', () => {
       chosen[name] = input.valueAsNumber;
-      on[name]();
+      if (output) output.value = `${Math.round(input.value * 100)}%`;
+      on[name]?.();
     });
   }
 
@@ -176,7 +174,6 @@ function bindControls(chosen, on) {
     const whole = Math.round(Math.min(range + 1, Math.max(1, value)));
     if (whole === chosen.count) return;
     chosen.count = whole;
-    on.count();
   };
   const showCount = () => {
     count.value = chosen.count;
@@ -305,12 +302,16 @@ function bindTurning(camera, onZoom) {
   };
 }
 
+function fail(error) {
+  console.error(error);
+  const message = document.querySelector('#message');
+  message.textContent = 'This demo could not start. It needs a recent browser with WebGL 2.';
+  message.hidden = false;
+  for (const id of ['#controls', '#lights']) document.querySelector(id).hidden = true;
+}
+
 try {
   start();
 } catch (error) {
-  console.error(error);
-  const message = document.querySelector('#message');
-  message.textContent = 'This demo needs WebGL 2 with float textures, which this browser did not provide.';
-  message.hidden = false;
-  for (const id of ['#controls', '#lights']) document.querySelector(id).hidden = true;
+  fail(error);
 }
