@@ -4,7 +4,7 @@
 import { writeFileSync } from 'node:fs';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { BONES } from '../skeleton.js';
-import { body, hand, head, slope } from './shape.js';
+import { body, hand, slope } from './shape.js';
 
 const EDGES = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]];
 const COARSE = Number(process.env.COARSE ?? 1); // above 1 is quicker and rougher, for trying things out
@@ -129,7 +129,6 @@ const PIECES = [
     field: body, low: [-0.27, -0.01, -0.09], high: [0.27, 0.83, 0.12], cell: 0.0042, reach: 0.12, sharp: 0.008,
     allowed: ([x]) => (name) => !/hand|finger|tips|thumb|head/.test(name) && !(Math.abs(x) > 0.012 && name.endsWith(side(x))),
   },
-  { field: head, low: [-0.14, 0.77, -0.11], high: [0.14, 1.03, 0.11], cell: 0.0023, reach: 0.05, sharp: 0.012, allowed: () => (name) => /neck|head/.test(name) },
   { field: hand, low: [0.19, 0.51, -0.032], high: [0.32, 0.64, 0.032], cell: 0.0013, reach: 0.03, sharp: 0.0025, allowed: () => (name) => /(forearm|hand|fingers|tips|thumb)L/.test(name) },
 ];
 

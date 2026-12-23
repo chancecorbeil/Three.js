@@ -11,7 +11,7 @@ const { sin, cos, min, max, exp, PI, abs, hypot } = Math;
 const UP = new Vector3(0, 1, 0);
 const FACING = 1.32; // which way the fairy turns to blow: across the view and a little towards it
 /** Parts of the story and how long each lasts, in seconds. */
-const PARTS = { fly: 60, reach: 1.1, tug: 1.25, lift: 1.7, admire: 1.9, inhale: 1.35, blow: 3.0, watch: 7.5 };
+const PARTS = { fly: 60, reach: 1.1, tug: 1.25, lift: 1.7, admire: 1.9, inhale: 1.35, blow: 3.0, watch: 10 };
 const ORDER = Object.keys(PARTS);
 const HIPS = new Vector3(...JOINT.hips);
 /** Where a held blowball sits, and which way its stalk leans, as seen by the fairy. */
@@ -216,7 +216,7 @@ export class Story {
     uniforms.uBlink.value = max(blink, pose.lids);
     uniforms.uGaze.value.set(pose.gazeX, pose.gazeY);
 
-    rig.point('head', [0, 0.852, 0.085], this.mouth);
+    rig.point('head', [0, 0.860, 0.080], this.mouth);
     common.uFairy.value.set(this.place.x, this.place.y, this.place.z, 0.16);
     common.uBreath.value.set(this.mouth.x, this.mouth.y, this.mouth.z, this.breath * 0.8);
     common.uBreathDir.value.copy(this.toward);

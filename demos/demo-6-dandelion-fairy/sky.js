@@ -6,7 +6,7 @@ import {
 } from 'three';
 import { FullscreenPass } from '../../shared/fullscreen.js';
 import { randomizer } from '../../shared/random.js';
-import { ADDED, MOON, common, night, noise } from './night-glsl.js';
+import { ADDED, MOON, common, night, noise, tints } from './night-glsl.js';
 
 const painting = /* glsl */ `
 ${noise}
@@ -82,14 +82,35 @@ export function paintSky(renderer) {
         gl_Position = projectionMatrix * vec4(mat3(viewMatrix) * position, 1.0);
         gl_Position.z = gl_Position.w * 0.99999;
       }`,
-    fragmentShader: /* glsl */ `${night}
+    fragmentShader: /* glsl */ `${night}${tints}
       in vec3 vDir;
       uniform vec3 uMoon;
       out vec4 outColor;
+      /** Curtains of northern light: a bright hem that folds along the sky, with rays standing on it. */
+      vec3 aurora(vec3 d) {
+        if (d.y < 0.04) return vec3(0.0);
+        float a = atan(d.x, -d.z), e = asin(d.y);
+        vec3 c = vec3(0.0);
+        for (int k = 0; k < 3; k++) {
+          float s = float(k), t = uTime * (0.045 + 0.012 * s);
+          float fold = noise(vec2(a * 2.3 + s * 9.0 + t, t * 1.4)) + 0.45 * noise(vec2(a * 6.5 - t * 2.0, s * 5.0 + t));
+          float hem = 0.085 + 0.045 * s + 0.085 * fold;
+          float up = e - hem;
+          float rays = 0.35 + 0.65 * noise(vec2(a * 34.0 + fold * 9.0 + s * 21.0, t * 5.0));
+          rays *= 0.55 + 0.45 * noise(vec2(a * 90.0 + fold * 20.0, t * 9.0 + s));
+          float tall = 0.05 + 0.10 * rays;
+          float curtain = smoothstep(-0.012, 0.012, up) * exp(-max(up, 0.0) / tall);
+          float patch_ = smoothstep(0.15, 0.65, noise(vec2(a * 1.4 + s * 4.0 - t, t + s)));
+          vec3 hue = mix(tintAt(0.08 + s * 0.31 + a * 0.10 + uTime * 0.012), tintAt(0.42 + s * 0.31 + a * 0.10 + uTime * 0.012), smoothstep(0.0, 0.14, up));
+          c += (hue + 0.03) * curtain * rays * patch_ * (0.85 - 0.18 * s);
+        }
+        return c * (0.42 + 0.40 * uSurge);
+      }
       void main() {
         vec3 d = normalize(vDir);
         vec2 uv = vec2(atan(d.x, -d.z) / 6.2831853 + 0.5, asin(d.y) / 3.14159265 + 0.5);
         vec3 c = textureLod(uSky, uv, 0.0).rgb;
+        c += aurora(d) * smoothstep(0.095, 0.16, d.y);
         // The moon, big as in a picture book
         vec3 side = normalize(cross(vec3(0, 1, 0), uMoon));
         vec2 m = vec2(dot(d, side), dot(d, cross(uMoon, side))) / 0.058;

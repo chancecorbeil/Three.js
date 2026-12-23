@@ -12,6 +12,8 @@ export const MOONLIGHT = new Vector3(0.42, 0.62, -0.8).normalize(); // where its
 export const ADDED = { blending: CustomBlending, blendSrc: OneFactor, blendDst: OneFactor };
 
 export const common = {
+  uTints: { value: Array.from({ length: 5 }, () => new Vector3(0.2, 0.6, 1)) }, // colours of the moment, which blend round in a ring
+  uSurge: { value: 0 }, // how lately seeds were blown: 1, fading to 0
   uTime: { value: 0 },
   uGust: { value: 0.5 }, // strength of the wind
   uMoonDir: { value: MOONLIGHT },
@@ -40,6 +42,17 @@ float noise(vec3 p) {
     mix(mix(hash(i + vec3(0, 0, 1)), hash(i + vec3(1, 0, 1)), f.x), mix(hash(i + vec3(0, 1, 1)), hash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
 }
 float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p = p * 2.03 + 17.1; a *= 0.5; } return s; }
+`;
+
+export const tints = /* glsl */ `
+uniform vec3 uTints[5];
+uniform float uSurge;
+/** A colour part of the way round the ring of tints. */
+vec3 tintAt(float q) {
+  q = fract(q) * 5.0;
+  int i = int(q) % 5;
+  return mix(uTints[i], uTints[(i + 1) % 5], smoothstep(0.0, 1.0, fract(q)));
+}
 `;
 
 export const night = /* glsl */ `

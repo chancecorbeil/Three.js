@@ -1,9 +1,9 @@
-// The fairy as distance functions: how far any point is from the skin, negative
+// Her body and hands as distance functions: how far any point is from the skin, negative
 // inside. build.js turns each piece into triangles.
 
-import { EYE, HEAD, JOINT } from '../skeleton.js';
+import { JOINT } from '../skeleton.js';
 
-const { abs, hypot, max, min, sqrt } = Math;
+const { abs, hypot, max, min } = Math;
 const clamp = (x, a, b) => max(a, min(b, x));
 
 /** Joins two shapes with a rounded seam k wide. */
@@ -11,7 +11,6 @@ const join = (a, b, k) => {
   const h = max(k - abs(a - b), 0) / k;
   return min(a, b) - h * h * k * 0.25;
 };
-const carve = (a, b, k) => -join(-a, b, k);
 const ball = (x, y, z, [a, b, c], r) => hypot(x - a, y - b, z - c) - r;
 const egg = (x, y, z, [a, b, c], [p, q, r]) => {
   const [u, v, w] = [x - a, y - b, z - c];
@@ -86,58 +85,6 @@ export function hand(x, y, z) {
   let thumb = limb(a, b, c, [0.008, -0.0022, 0.009], [0.0255, -0.0045, 0.0225], 0.0056, 0.0045);
   thumb = join(thumb, limb(a, b, c, [0.0255, -0.0045, 0.0225], [0.0425, -0.0065, 0.0268], 0.0044, 0.0033), 0.003);
   return join(d, thumb, 0.006) * HAND;
-}
-
-/** How far a point on the face is from the edge of the open eye: negative inside the opening. */
-export const almond = (x, y) => {
-  const [u, v] = [x - EYE.at[0], y - EYE.at[1]];
-  const tilt = v - u * 0.20; // outer corners sit a little higher
-  // Where two circles overlap, the upper one more curved.
-  return max(hypot(u, tilt + 0.086) - 0.158, hypot(u, tilt - 0.142) - 0.196);
-};
-
-export function head(wx, wy, wz, ears = true) {
-  const { at, size } = HEAD;
-  const x = abs(wx - at[0]) / size, y = (wy - at[1]) / size, z = (wz - at[2]) / size;
-  const [ex, ey, ez] = EYE.at;
-  let d = egg(x, y, z, [0, 0.62, -0.075], [0.365, 0.38, 0.435]);
-  d = join(d, egg(x, y, z, [0, 0.41, 0.07], [0.298, 0.325, 0.305]), 0.16);
-  d = join(d, ball(x, y, z, [0, 0.085, 0.222], 0.052), 0.2);
-  d = join(d, ball(x, y, z, [0.158, 0.3, 0.205], 0.098), 0.2); // cheek
-  d = join(d, limb(x, y, z, [0.05, 0.6, 0.31], [0.22, 0.61, 0.215], 0.022, 0.022), 0.12); // brow
-  d = carve(d, egg(x, y, z, [ex, ey + 0.01, 0.46], [0.12, 0.08, 0.06]), 0.12); // socket
-  // A small turned-up nose
-  d = join(d, limb(x, y, z, [0, 0.46, 0.335], [0, 0.35, 0.398], 0.011, 0.019), 0.08);
-  d = join(d, ball(x, y, z, [0, 0.334, 0.412], 0.0225), 0.035);
-  d = join(d, ball(x, y, z, [0.021, 0.322, 0.39], 0.0135), 0.022);
-  d = carve(d, ball(x, y, z, [0.012, 0.302, 0.4], 0.004), 0.01);
-  // Mouth: a soft mound and two full lips that meet
-  d = join(d, egg(x, y, z, [0, 0.2, 0.31], [0.11, 0.07, 0.055]), 0.09);
-  const curve = y - 1.1 * x * x; // the corners turn up
-  const upper = limb(x, curve, z, [0.016, 0.210, 0.381], [0.084, 0.195, 0.360], 0.0145, 0.006);
-  const lower = limb(x, curve, z, [0, 0.169, 0.377], [0.064, 0.186, 0.362], 0.0195, 0.007);
-  d = join(d, join(upper, lower, 0.005), 0.018);
-  // Eyelids: a mound over each eye with an almond cut out of it
-  const eye = hypot(x - ex, y - ey, z - ez);
-  d = join(d, eye - EYE.radius * 1.12, 0.07);
-  if (z > ez) d = carve(d, max(almond(x, y), ez - z), 0.022);
-  d = max(d, EYE.radius * 1.012 - eye);
-  // Ears, long and pointed, hollow in front
-  if (ears) {
-    let ear = limb(x, y, z, [0.35, 0.36, -0.05], [0.44, 0.52, -0.1], 0.055, 0.075);
-    ear = join(ear, limb(x, y, z, [0.44, 0.52, -0.1], [0.63, 0.78, -0.22], 0.07, 0.004), 0.05);
-    // Flatten it: keep only a thin sheet facing forwards and out.
-    const n = [0.42, 0.12, 0.9];
-    const l = hypot(...n);
-    const sheet = ((x - 0.42) * n[0] + (y - 0.5) * n[1] + (z + 0.09) * n[2]) / l;
-    ear = -join(-ear, -(abs(sheet + 0.6 * (x - 0.42) ** 2) - 0.026), 0.02);
-    const bowl = min(limb(x, y, z, [0.4, 0.42, -0.02], [0.45, 0.53, -0.055], 0.028, 0.038), limb(x, y, z, [0.45, 0.53, -0.055], [0.56, 0.69, -0.13], 0.036, 0.008));
-    ear = carve(ear, bowl, 0.02);
-    d = join(d, ear, 0.03);
-  }
-  d *= size;
-  // Neck. It thins downwards, so that it slips inside the body's under the choker.
-  return join(d, limb(abs(wx), wy, wz, [0, 0.77, -0.014], [0, 0.85, -0.004], 0.0144, 0.0168), 0.024);
 }
 
 export const slope = (f, x, y, z, e) => {

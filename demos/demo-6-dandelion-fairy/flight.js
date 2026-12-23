@@ -3,7 +3,8 @@
 
 import { InstancedInterleavedBuffer, DynamicDrawUsage, Quaternion, Vector3 } from 'three';
 import { common } from './night-glsl.js';
-import { pick } from './gems.js';
+import { blend, pick, THEMES } from './gems.js';
+import { SHAPES, startGround } from './patterns.js';
 
 export const RADIUS = 0.255; // of a big blowball
 const SEEDS = 190; // on each one
@@ -27,8 +28,12 @@ export function windAt(x, z, out) {
 }
 
 const [NONE, SITTING, WAITING, FLYING, LANDED] = [0, 1, 2, 3, 4];
+const HELD = 8.5; // seconds that a shape holds together
+const SPREAD = 0.74;
+const tint = [0, 0, 0];
 const turn = new Quaternion();
 const wind = new Vector3();
+const out = new Vector3();
 const v = new Vector3();
 
 /** One big blowball. */
@@ -82,7 +87,11 @@ export class Flight {
     this.dustCount = DUST;
     this.cloud = { place: new Vector3(0, -9, 0), color: new Vector3(), size: 1 }; // the brightest crowd of seeds
     this.near = { place: new Vector3(0, -9, 0), color: new Vector3() }; // light still on a head
-    this.chest = 0;
+    this.chest = 0; // what was asked for, 0 being a surprise
+    this.theme = 1; // the chest in use
+    this.shape = -1; // what was asked for, -1 being a surprise
+    this.show = null; // seeds flying in formation
+    this.shows = 0;
   }
 
   /** A speck of light that hangs in the air for a moment. */
@@ -98,6 +107,12 @@ export class Flight {
   blow(clock, toward, seconds) {
     turn.setFromUnitVectors(UP, clock.axis);
     clock.picked = clock.bare = true;
+    // Surprises go through every shape and every chest before any comes again.
+    const shape = this.shape < 0 ? (this.shows * 4) % (SHAPES.length - 1) : this.shape;
+    this.theme = this.chest || 1 + ((this.shows * 2) % THEMES);
+    this.shows++;
+    startGround(clock.head.x, clock.head.z, common.uTime.value, shape);
+    const order = [];
     for (let k = 0; k < SEEDS; k++) {
       const i = clock.first + k;
       if (this.state[i] !== SITTING) continue;
@@ -105,9 +120,13 @@ export class Flight {
       this.state[i] = WAITING;
       this.age[i] = -(0.08 + (0.5 + 0.5 * v.dot(toward)) * 0.62 + random() * 0.3) * seconds;
       this.life[i] = 15 + random() * 11;
-      this.data.set(pick(this.chest), i * 12 + 8);
+      this.data.set(pick(this.theme), i * 12 + 8);
+      order.push(i);
     }
     this.toward = toward.clone();
+    // The first to leave take the first places.
+    order.sort((a, b) => this.age[b] - this.age[a]);
+    this.show = { place: SHAPES[shape][1], rank: new Map(order.map((i, k) => [i, k])), count: order.length, start: clock.head.clone(), t: 0, theme: this.theme };
   }
 
   /** A few seeds jump off early, when the stalk is tugged. */
@@ -118,7 +137,7 @@ export class Flight {
       this.state[i] = WAITING;
       this.age[i] = -random() * 0.5;
       this.life[i] = 12 + random() * 8;
-      this.data.set(pick(this.chest), i * 12 + 8);
+      this.data.set(pick(this.chest || this.theme), i * 12 + 8);
     }
     this.toward ??= new Vector3(1, 0, 0);
   }
@@ -130,6 +149,17 @@ export class Flight {
     let [sx, sy, sz, sr, sg, sb, sw] = [0, 0, 0, 0, 0, 0, 0];
     let [hr, hg, hb, hw] = [0, 0, 0, 0];
     this.near.place.set(0, -9, 0);
+    const { show } = this;
+    let hold = 0;
+    if (show) show.t += step;
+    if (show?.place) {
+      hold = smooth(0.7, 2.4, show.t) * smooth(HELD + 3, HELD, show.t);
+      // The whole shape rides away from the lips and up.
+      const gone = 1 - exp(-show.t * 0.55);
+      show.x = show.start.x + this.toward.x * (0.35 + 0.75 * gone) + max(0, show.t - 5) * 0.05;
+      show.y = show.start.y + 0.06 + 0.22 * gone + max(0, show.t - 5) * 0.03;
+      show.z = show.start.z + this.toward.z * 0.8 * gone;
+    }
     for (const clock of this.clocks) {
       turn.setFromUnitVectors(UP, clock.axis);
       const open = smooth(0.62, 1, clock.grown);
@@ -180,6 +210,7 @@ export class Flight {
         }
         const a = i * 3;
         const [x, y, z] = [data[o], data[o + 1], data[o + 2]];
+        let held = 0;
         const falls = wander[a] < LANDING * 6.283;
         if (s === FLYING) {
           // The wind, eddies that differ from place to place, and a slow rise.
@@ -197,6 +228,23 @@ export class Flight {
           data[o] += velocity[a] * step;
           data[o + 1] += velocity[a + 1] * step;
           data[o + 2] += velocity[a + 2] * step;
+          const rank = hold > 0 ? show.rank.get(i) : undefined;
+          let pull = 0;
+          if (rank !== undefined) {
+            // Fly to its place in the shape, and take the colour that belongs there.
+            const [px, py, pz, tone, ox = px, oy = py, oz = pz] = show.place(rank, show.count, show.t);
+            pull = hold * smooth(0.1, 1.5, age[i]);
+            const follow = pull * (1 - exp(-step * 7));
+            velocity[a] += ((show.x + px * SPREAD - data[o]) * 3.2 - velocity[a]) * follow;
+            velocity[a + 1] += ((show.y + py * SPREAD - data[o + 1]) * 3.2 - velocity[a + 1]) * follow;
+            velocity[a + 2] += ((show.z + pz * SPREAD - data[o + 2]) * 3.2 - velocity[a + 2]) * follow;
+            // Fluff outwards, stones in.
+            const far = hypot(ox, oy, oz) || 1;
+            out.set(ox / far, oy / far + 0.35, oz / far);
+            blend(show.theme, tone + show.t * 0.07, tint);
+            const dye = pull * (1 - exp(-step * 3));
+            for (let c = 0; c < 3; c++) data[o + 8 + c] += (tint[c] - data[o + 8 + c]) * dye;
+          }
           const speed = hypot(velocity[a], velocity[a + 1], velocity[a + 2]);
           if (random() < step * (0.5 + speed * 5) * min(1, left / 4)) {
             const c = [data[o + 8], data[o + 9], data[o + 10]];
@@ -206,11 +254,13 @@ export class Flight {
           // The fluff leans back from the way it is going.
           const lean = 1 - exp(-step * 3);
           v.set(-velocity[a] * 0.55 + 0.22 * sin(time * 1.3 + wander[a]), 1, -velocity[a + 2] * 0.55 + 0.22 * cos(time * 1.1 + wander[a + 1])).normalize();
+          if (pull) v.lerp(out, pull * 0.85).normalize();
+          held = pull;
           for (let c = 0; c < 3; c++) data[o + 4 + c] += (v.getComponent(c) - data[o + 4 + c]) * lean;
         }
         const glow = (1 + 1.3 * exp(-max(0, age[i]) * 2.2)) * smooth(0, 4, left);
         data[o + 3] = glow;
-        data[o + 11] = 1 + 0.5 * smooth(0, 3, age[i]);
+        data[o + 11] += (1 + 0.5 * smooth(0, 3, age[i]) - 0.62 * held - data[o + 11]) * (1 - exp(-step * 4));
         if (left < 1.5) data[o + 11] *= smooth(0, 1.5, left);
         const weight = glow * exp(-age[i] * 0.35);
         sx += x * weight;

@@ -5,10 +5,11 @@ import { Follower } from './camera.js';
 import { growDandelions } from './dandelions.js';
 import { createFairy } from './fairy.js';
 import { Fireflies } from './fireflies.js';
-import { Flight, RADIUS } from './flight.js';
-import { CHESTS } from './gems.js';
+import { Flight, RADIUS, smooth } from './flight.js';
+import { blend, CHESTS } from './gems.js';
 import { growMeadow } from './meadow.js';
 import { common } from './night-glsl.js';
+import { groundLight, SHAPES } from './patterns.js';
 import { NightRenderer } from './render.js';
 import { paintSky, scatterStars } from './sky.js';
 import { Story } from './story.js';
@@ -53,7 +54,7 @@ async function start() {
   behind.add(paintSky(renderer), growMeadow(clocks, flowers), dandelions.rooted);
   const front = new Scene();
   front.add(fairy.solid, dandelions.solid, flies.solid, scatterStars(), dandelions.fluff, fairy.wings, dandelions.soft, flies.halos);
-  const picture = new NightRenderer(renderer, { behind, front, pools: [dandelions.pools, flies.pools] });
+  const picture = new NightRenderer(renderer, { behind, front, pools: [groundLight(), dandelions.pools, flies.pools] });
 
   const state = { slow: false, pace: 1 };
   bindPanel(flight, flies, story, state);
@@ -89,6 +90,10 @@ async function start() {
     const step = elapsed * state.pace;
     common.uTime.value += step;
     const time = common.uTime.value;
+    // Colours of the moment follow the stones last blown.
+    common.uTints.value.forEach((tint, i) => tint.lerp(color.fromArray(blend(flight.theme, i / 5 + time * 0.004)), 1 - Math.exp(-step * 0.9)));
+    const lately = flight.show ? flight.show.t : 99;
+    common.uSurge.value = smooth(0.3, 2.5, lately) * smooth(14, 8, lately);
     story.update(step);
     flight.update(step, time, story.breath);
     flies.update(step, story.place);
@@ -144,13 +149,16 @@ function bindPanel(flight, flies, story, state) {
     label.className = 'choice';
     const input = Object.assign(document.createElement('input'), { type: 'radio', name: 'gems', checked: i === 0 });
     const dot = document.createElement('i');
-    if (color) dot.style.background = color;
+    if (color) dot.style.background = `conic-gradient(${[...color, color[0]].join(', ')})`;
     const text = document.createElement('span');
     text.append(dot, name);
     label.append(input, text);
     input.addEventListener('change', () => (flight.chest = i));
     box.append(label);
   });
+  const shapes = document.querySelector('#shapes');
+  SHAPES.forEach(([name], i) => shapes.add(new Option(name, i)));
+  shapes.addEventListener('change', () => (flight.shape = Number(shapes.value)));
   const slider = (id, act) => {
     const input = document.querySelector(`#${id}`);
     input.addEventListener('input', () => act(input.valueAsNumber));
