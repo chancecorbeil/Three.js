@@ -52,12 +52,12 @@ out vec3 vPlace, vAlong, vOut, vSide;
 out float vRel, vAngle;
 float radius(float s, float a) {
   return RADIUS + 0.15 * sin(s * 0.9) + 0.13 * sin(s * 0.37 + 1.0) + 0.10 * cos(a * uMirrors) * sin(s * 0.45 + uAlive * 0.7)
-    + 0.17 * sin(s * 0.8 - uAlive * 1.5); // it swallows
+    + 0.25 * sin(s * 0.8 - uAlive * 1.5); // it swallows
 }
 void main() {
   vRel = rowToRel(position.y);
   float around = position.x * 6.2831853;
-  vAngle = around + uTwist * vRel + uSpin;
+  vAngle = around + uTwist * vRel + uSpin + 0.6 * sin((uS + vRel) * 0.19 - uAlive * 0.65); // wrung like a cloth
   vec3 place, along, right, up;
   pathAt(vRel, place, along, right, up);
   vec3 away = cos(around) * right + sin(around) * up;
@@ -159,7 +159,10 @@ void main() {
   vec2 p = (spot + push) / wide + vec2(0.0, uDrift);
   // Nothing keeps still: the strip sways between its mirrors, and a pulse runs down the hole.
   float ahead = spot.y + uDrift * wide;
-  p += vec2(0.075 * sin(uAlive * 1.1 + p.y * 1.9) * sin(PI * vUv.x), 0.085 * sin(uAlive * 0.9 - p.y * 1.3) * cos(PI * vUv.x));
+  // It also slides sideways, so shapes run into their own reflections, merge and split.
+  vec2 sway = vec2(0.10 * sin(uAlive * 1.1 + p.y * 1.9), 0.13 * sin(uAlive * 0.9 - p.y * 1.3) * cos(PI * vUv.x));
+  float slide = uAlive * 0.17 + 0.55 * sin(p.y * 0.42 + uAlive * 0.45), surge = 0.42 * sin(p.y * 0.55 - uAlive * 0.8);
+  p += sway + vec2(slide, surge);
   float pulse = pow(0.5 + 0.5 * sin(ahead * 0.62 - uAlive * 2.0 + 0.5 * cos(PI * vUv.x)), 5.0);
   vec2 w = vec2(1.0 / ${ACROSS}.0, pixel / wide);
   // A new pattern arrives behind a zigzag edge.

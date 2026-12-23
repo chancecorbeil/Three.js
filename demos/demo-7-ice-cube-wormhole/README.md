@@ -3,7 +3,7 @@
 Ice cubes fall down a wormhole that twists and turns without end. They start out frosted, then turn clear, go round at the corners, drip, and end as a few drops of water. The walls are a kaleidoscope with eight patterns and six sets of colours.
 
 - **Pattern** and **Colours** keep changing by themselves, or stay on the one you choose.
-- **Movement** is how lively the patterns are. They move by themselves: stars and petals keep opening from the middle, the feathers' eyes look about and blink, bulges twist, gems rise and light up in turn, and a pulse runs down the walls.
+- **Movement** is how lively the patterns are. They slide behind the mirrors, so shapes merge and split, and the whole wall twists back and forth. Each also moves in its own way: stars and petals keep opening from the middle, the feathers' eyes look about and blink, bulges twist, gems rise and light up in turn, and a pulse runs down the walls.
 - **Ice cubes**, **Melting**, **Falling** and **Turns** set how many there are, how fast they melt and fall, and how sharply the hole bends.
 - **Mirrors** is how many times the pattern repeats around the hole. **Mirror the ice too** folds the whole picture, not only the walls.
 - Click an ice cube to shatter it. Click a wall to send out ripples, which the mirrors repeat. Drops that hit a wall do the same.
