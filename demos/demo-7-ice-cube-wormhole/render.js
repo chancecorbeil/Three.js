@@ -33,26 +33,17 @@ export class WormholeRenderer {
       ${blurGLSL}
       ${finishGLSL}
       uniform sampler2D uFrom, uGlowing;
-      uniform float uFold, uMirrors, uTurn;
       uniform vec2 uSize;
       void main() {
-        vec2 uv = vUv;
         vec2 q = (vUv - 0.5) * uSize / uSize.y;
-        if (uFold > 0.5) {
-          // Fold the whole picture into one slice, as if seen through the mirrors too.
-          float slice = 3.14159265 / uMirrors, a = atan(q.y, q.x);
-          a = abs(mod(a + slice, 2.0 * slice) - slice) + uTurn;
-          uv = length(q) * vec2(cos(a), sin(a)) * uSize.y / uSize + 0.5 + 0.10 * vec2(cos(uTurn * 1.7), sin(uTurn * 1.7));
-          uv = 1.0 - abs(mod(uv, 2.0) - 1.0);
-        }
         // Colours part slightly towards the corners.
-        vec2 part = (uv - 0.5) * dot(q, q) * 0.003;
-        vec3 c = vec3(textureLod(uFrom, uv - part, 0.0).r, textureLod(uFrom, uv, 0.0).g, textureLod(uFrom, uv + part, 0.0).b);
-        c += smoothLod(uGlowing, uv, 1.0).rgb * 0.14 + smoothLod(uGlowing, uv, 3.0).rgb * 0.14 + smoothLod(uGlowing, uv, 5.0).rgb * 0.12;
+        vec2 part = (vUv - 0.5) * dot(q, q) * 0.003;
+        vec3 c = vec3(textureLod(uFrom, vUv - part, 0.0).r, textureLod(uFrom, vUv, 0.0).g, textureLod(uFrom, vUv + part, 0.0).b);
+        c += smoothLod(uGlowing, vUv, 1.0).rgb * 0.14 + smoothLod(uGlowing, vUv, 3.0).rgb * 0.14 + smoothLod(uGlowing, vUv, 5.0).rgb * 0.12;
         c = max(mix(vec3(dot(c, vec3(0.25, 0.65, 0.10))), c, 1.16), 0.0);
         c *= 1.0 - 0.42 * smoothstep(0.35, 1.15, length(q));
         outColor = vec4(finish(c, gl_FragCoord.xy), 1.0);
-      }`, { uFrom: { value: this.main.texture }, uGlowing: { value: this.glow.texture }, uFold: { value: 0 }, uTurn: { value: 0 }, uMirrors: this.uniforms.uMirrors, uSize: { value: new Vector2(1, 1) } });
+      }`, { uFrom: { value: this.main.texture }, uGlowing: { value: this.glow.texture }, uSize: { value: new Vector2(1, 1) } });
   }
 
   resize(width, height) {

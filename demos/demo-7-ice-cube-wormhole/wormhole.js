@@ -9,7 +9,8 @@ import {
 import { FullscreenPass } from '../../shared/fullscreen.js';
 import { darkest, lightest, PALETTES, paletteTexture } from './palettes.js';
 import { pathGLSL, RADIUS } from './path.js';
-import { patternsGLSL } from './patterns.js';
+import { gemsGLSL } from './gems-glsl.js';
+import { GEMS, patternHelpers, patternsGLSL } from './patterns.js';
 
 export const RIPPLES = 10;
 const ACROSS = 768;
@@ -24,6 +25,43 @@ const rowsGLSL = /* glsl */ `
 const float LOW = ${LOW}, HIGH = ${HIGH}, RADIUS = ${RADIUS.toFixed(1)};
 float rowToRel(float v) { return RADIUS * tan(mix(LOW, HIGH, v)); }
 float relToRow(float rel) { return (atan(rel / RADIUS) - LOW) / (HIGH - LOW); }
+`;
+
+const movingGLSL = /* glsl */ `
+#define CHANGES ${CHANGES}
+uniform float uMirrors, uDrift, uFronts[CHANGES];
+uniform ivec2 uShow[CHANGES + 1]; // pattern and colours behind the first change, then after each
+uniform vec4 uRipples[${RIPPLES}]; // across, how far ahead, age, strength
+/** Nothing keeps still: the strip sways. "x" is from 0 to 2 across it. */
+vec2 swayed(vec2 p, float x) {
+  return p + vec2(0.14 * sin(uAlive * 0.9 + p.y * 1.1), 0.09 * sin(uAlive * 0.9 - p.y * 1.3 + PI * x));
+}
+/** How ripples push the wall sideways (xy) and lift it (z). */
+vec3 rippled(vec2 spot, float wide) {
+  vec3 push = vec3(0.0);
+  for (int i = 0; i < ${RIPPLES}; i++) {
+    vec4 r = uRipples[i];
+    if (r.w <= 0.0) continue;
+    vec2 d = spot - vec2(r.x * wide, r.y);
+    d.x = mod(d.x + wide, 2.0 * wide) - wide;
+    float l = length(d), out_ = l - 2.1 * r.z;
+    float lift = r.w * sin(out_ * 9.0) * exp(-out_ * out_ * 2.2) * exp(-1.1 * r.z) * smoothstep(0.0, 0.12, r.z);
+    push += vec3(d / max(l, 1e-3) * lift * 0.13, lift);
+  }
+  return push;
+}
+/** The nearest change of pattern: how far past it, and the pattern and colours here. */
+float changed(float rel, float x, out ivec2 show, out int border) {
+  float edge = 1e3, zigzag = 0.9 * abs(x * 0.5 - 0.5) + 0.25 * sin(x * 9.425);
+  show = uShow[0];
+  border = show.y;
+  for (int i = 0; i < CHANGES; i++) {
+    float e = rel - uFronts[i] + zigzag;
+    if (e > 0.0) show = uShow[i + 1];
+    if (abs(e) < abs(edge)) { edge = e; border = uShow[i + 1].y; }
+  }
+  return edge;
+}
 `;
 
 function tube(around, along) {
@@ -77,10 +115,12 @@ in float vRel, vAngle;
 layout(location = 0) out vec4 outColor;
 uniform sampler2D uStrip;
 uniform samplerCube uAround;
-uniform float uMirrors;
 uniform vec3 uEye, uGlow, uDepths;
+${patternHelpers(PALETTES.length)}
+${movingGLSL}
 ${rowsGLSL}
-const float PI = 3.14159265, DEEP = 0.17;
+${gemsGLSL}
+const float DEEP = 0.17;
 vec4 strip(vec2 q, vec2 dx, vec2 dy) { return textureGrad(uStrip, q * vec2(0.5, 1.0), dx * vec2(0.5, 1.0), dy * vec2(0.5, 1.0)); }
 void main() {
   float wide = RADIUS * PI / uMirrors;
@@ -91,6 +131,7 @@ void main() {
   // How much of the strip one step across or along the wall covers.
   float c = cos(mix(LOW, HIGH, q.y));
   vec2 per = vec2(1.0 / wide, c * c / (RADIUS * (HIGH - LOW)));
+  vec2 q0 = q;
 #ifndef PLAIN
   // Sink into the carving: follow the line of sight until it meets the raised wall.
   float sink = DEEP * smoothstep(34.0, 14.0, abs(vRel));
@@ -130,48 +171,46 @@ void main() {
   col += uGlow * 0.55 * pow(max(dot(bounce, normalize(along - outward * 0.35)), 0.0), 60.0);
 #endif
   // Farther walls deepen in colour, both ways, which keeps the pale ice easy to see.
+#ifndef PLAIN
+  ivec2 show;
+  int border;
+  float x = mod(q0.x, 2.0), edge = changed(vRel, x, show, border), fine = smoothstep(26.0, 17.0, abs(vRel)) * smoothstep(0.16, 0.30, abs(edge));
+  if (show.x == ${GEMS} && fine > 0.0) {
+    gSet = show.y;
+    DARK = uDarkest[gSet];
+    LIGHT = uLightest[gSet];
+    vec2 spot = vec2(x * wide, vRel), p = swayed(spot / wide + vec2(0.0, uDrift), x) * 2.0;
+    vec3 d = normalize(vec3(dot(look, side), dot(look, along), min(-dot(look, outward), -0.08)));
+    float pixel = length(vec2(length(vec2(dx.x, dy.x)), length(vec2(dx.y, dy.y)) / (per.y * wide))) * 1.4;
+    vec3 gem = gemTrace(p, d, pixel, mat3(side, along, -outward), vec2(rippled(spot, wide).z, 0.0));
+    col = mix(col, gem, fine);
+  }
+#endif
   float haze = 1.0 - exp(-pow(max(abs(vRel) - 5.0, 0.0) / 30.0, 1.25));
   col = mix(col, uDepths, haze);
   outColor = vec4(col, 1.0);
 }`;
 
 const stripFragment = /* glsl */ `
-#define CHANGES ${CHANGES}
 ${patternsGLSL(PALETTES.length)}
 ${rowsGLSL}
-uniform float uMirrors, uDrift, uFronts[CHANGES];
-uniform ivec2 uShow[CHANGES + 1]; // pattern and colours behind the first change, then after each
-uniform vec4 uRipples[${RIPPLES}]; // across, how far ahead, age, strength
+${movingGLSL}
 void main() {
   float wide = RADIUS * PI / uMirrors, rel = rowToRel(vUv.y);
   float c = cos(mix(LOW, HIGH, vUv.y)), pixel = RADIUS * (HIGH - LOW) / (c * c) / ${ALONG}.0;
-  vec2 spot = vec2(vUv.x * 2.0 * wide, rel), push = vec2(0.0);
-  float wave = 0.0;
-  for (int i = 0; i < ${RIPPLES}; i++) {
-    vec4 r = uRipples[i];
-    if (r.w <= 0.0) continue;
-    vec2 d = spot - vec2(r.x * wide, r.y);
-    d.x = mod(d.x + wide, 2.0 * wide) - wide;
-    float l = length(d), out_ = l - 2.1 * r.z;
-    float lift = r.w * sin(out_ * 9.0) * exp(-out_ * out_ * 2.2) * exp(-1.1 * r.z) * smoothstep(0.0, 0.12, r.z);
-    wave += lift;
-    push += d / max(l, 1e-3) * lift * 0.13;
-  }
-  vec2 p = (spot + push) / wide + vec2(0.0, uDrift);
-  // Nothing keeps still: the strip sways, and a pulse runs down the hole.
-  float ahead = spot.y + uDrift * wide;
-  p += vec2(0.14 * sin(uAlive * 0.9 + p.y * 1.1), 0.09 * sin(uAlive * 0.9 - p.y * 1.3 + 2.0 * PI * vUv.x));
+  float x = vUv.x * 2.0;
+  vec2 spot = vec2(x * wide, rel);
+  vec3 push = rippled(spot, wide);
+  float wave = push.z;
+  vec2 p = (spot + push.xy) / wide + vec2(0.0, uDrift);
+  float ahead = spot.y + uDrift * wide; // a pulse runs down the hole
+  p = swayed(p, x);
   float pulse = pow(0.5 + 0.5 * sin(ahead * 0.62 - uAlive * 2.0 + 0.5 * cos(2.0 * PI * vUv.x)), 5.0);
   vec2 w = vec2(2.0 / ${ACROSS}.0, pixel / wide);
   // A new pattern arrives behind a zigzag edge.
-  float edge = 1e3, zigzag = 0.9 * abs(vUv.x - 0.5) + 0.25 * sin(vUv.x * 18.85);
-  ivec2 show = uShow[0];
-  int border = show.y;
-  for (int i = 0; i < CHANGES; i++) {
-    float e = rel - uFronts[i] + zigzag;
-    if (e > 0.0) show = uShow[i + 1];
-    if (abs(e) < abs(edge)) { edge = e; border = uShow[i + 1].y; }
-  }
+  ivec2 show;
+  int border;
+  float edge = changed(rel, x, show, border);
   float h;
   vec3 col = pattern(show.x, show.y, p, w, h);
   float trim = line(edge, 0.16, pixel), thread = line(abs(edge) - 0.10, 0.025, pixel);
