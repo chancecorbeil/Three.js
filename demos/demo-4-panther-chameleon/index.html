@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Panther chameleon</title>
+    <meta name="description" content="A chameleon slowly changes its patterns, one scale at a time. Touch it to start a new one." />
+    <meta name="date" content="2026-12-22" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="view" tabindex="0" aria-label="A panther chameleon on a mossy branch, slowly changing its patterns. Drag or use the arrow keys to look around, scroll to zoom in, click the chameleon or press Enter to start a new pattern."></canvas>
+    <p id="message" role="status">Waking the chameleon</p>
+    <form id="controls" aria-label="Chameleon" hidden>
+      <label for="pattern">Pattern</label>
+      <input id="pattern" type="range" min="0" max="9" value="0" /><output for="pattern"></output>
+      <label for="speed">Change speed</label>
+      <input id="speed" type="range" min="0" max="10" value="4" /><output for="speed"></output>
+      <label for="mood">Mood</label>
+      <input id="mood" type="range" min="0" max="10" value="5" /><output for="mood"></output>
+      <button id="next" type="button">Change now</button>
+    </form>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
