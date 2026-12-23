@@ -1,0 +1,246 @@
+// The patterns on the walls. Each one paints a strip that runs the length of the
+// hole and is one unit wide. The strip is copied all the way round, mirrored
+// every other time, as the mirrors in a kaleidoscope do. So a pattern may do
+// what it likes at the sides of its strip and will still join up.
+//
+//   p  the place: x from 0 to 1 across the strip, y along the hole
+//   w  the size of one pixel there, to keep far edges from flickering
+//   h  returned: how raised the wall is, 0 to 1
+
+const helpers = /* glsl */ `
+uniform sampler2D uPalette;
+uniform vec3 uDarkest[PALETTES], uLightest[PALETTES];
+uniform float uTime;
+int gSet;
+vec3 DARK, LIGHT;
+const float PI = 3.14159265;
+vec3 pal(float t) { return textureLod(uPalette, vec2(t, (float(gSet) + 0.5) / float(PALETTES)), 0.0).rgb; }
+float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030) + 0.137); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x * 7.31); }
+/** 1 inside, where d is below zero. */
+float inside(float d, float w) { return smoothstep(w, -w, d); }
+/** A line half as wide as "wide", which fades rather than breaks up when it gets thinner than a pixel. */
+float line(float d, float wide, float w) { float e = max(wide, w); return smoothstep(e + w, e - w, abs(d)) * min(1.0, wide / w); }
+mat2 turned(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
+/** From the middle of the nearest cell of a honeycomb. */
+vec2 honeycomb(vec2 p, out vec2 id) {
+  const vec2 r = vec2(2.0, 3.4641016);
+  vec2 a = mod(p, r) - 0.5 * r, b = mod(p - 0.5 * r, r) - 0.5 * r;
+  vec2 h = dot(a, a) < dot(b, b) ? a : b;
+  id = p - h;
+  return h;
+}
+float hexagon(vec2 h) { h = abs(h); return max(h.x, dot(h, vec2(0.5, 0.8660254))); }
+/** Distance from the edge of a star with n points, "dip" deep between them. */
+float star(vec2 h, float n, float size, float dip) {
+  float s = PI / n, a = mod(atan(h.y, h.x) + s, 2.0 * s) - s;
+  vec2 q = length(h) * vec2(cos(a), abs(sin(a)));
+  vec2 tip = vec2(size, 0.0), low = size * dip * vec2(cos(s), sin(s));
+  vec2 e = low - tip;
+  return dot(q - tip, normalize(vec2(e.y, -e.x)));
+}
+`;
+
+const list = [
+  ['Stars', /* glsl */ `
+    vec2 id;
+    vec2 c = honeycomb(p, id);
+    float k = hash(id), W = length(w) * 0.7, t = uTime * 0.25;
+    float hex = hexagon(c);
+    vec3 col = mix(DARK, pal(k + 0.1 + 0.25 * hex), 0.35 + 0.4 * smoothstep(0.7, 1.0, hex));
+    col = mix(col, LIGHT, line(hex - 0.985, 0.018, W));
+    h = 0.12 + 0.3 * smoothstep(0.93, 1.0, hex);
+    float shade = 1.0;
+    for (int i = 0; i < 6; i++) {
+      float f = float(i), size = (0.985 - 0.160 * f) * (1.0 + step(0.5, f) * 0.05 * sin(t * 2.3 + f * 1.3 + k * 6.0));
+      float n = i == 1 || i == 4 ? 6.0 : 12.0;
+      float d = star(turned((mod(f, 2.0) - 0.5) * t + f * 0.2618) * c, n, size, n < 7.0 ? 0.62 : 0.70);
+      float in_ = inside(d, W);
+      col *= mix(1.0, 0.55, smoothstep(0.09, 0.0, d) * (1.0 - in_));
+      vec3 paint = pal(f * 0.1667 + k * 0.5 + t * 0.08) * (0.72 + 0.5 * smoothstep(0.0, -0.22, d));
+      col = mix(col, paint, in_);
+      col = mix(col, LIGHT, line(d + 0.012, 0.010, W));
+      h = mix(h, 0.22 + 0.13 * f + 0.10 * smoothstep(0.0, -0.05, d), in_);
+    }`],
+  ['Feathers', /* glsl */ `
+    const float ROW = 0.56;
+    float W = length(w) * 0.7, t = uTime * 0.25;
+    float first = ceil((p.y - 1.0) / ROW);
+    vec3 col = DARK;
+    h = 0.0;
+    for (int i = 0; i < 5; i++) {
+      float j = first + float(i);
+      vec2 q = vec2(mod(j, 2.0) < 0.5 ? p.x : p.x - 1.0, p.y - j * ROW);
+      float d = length(q);
+      if (d > 1.0) continue;
+      float k = hash(vec2(j, 3.0)), a = atan(q.x, q.y), wave = 0.5 + 0.5 * sin(t * 1.6 - j * 0.7);
+      float barb = 0.5 + 0.5 * sin(a * 46.0 + d * 9.0 * sign(a));
+      barb = mix(0.5, barb, clamp(1.0 - 46.0 * W / max(d, 0.1) * 0.6, 0.0, 1.0));
+      col = pal(0.30 * d + j * 0.045 - t * 0.12) * (0.55 + 0.6 * barb);
+      col = mix(col, pal(0.55 + j * 0.045), 0.6 * smoothstep(0.80, 0.97, d));
+      float e = length((q - vec2(0.0, 0.50)) * vec2(1.25, 1.0)) / (0.88 + 0.16 * wave);
+      col = mix(col, LIGHT, line(e - 0.40, 0.012, W));
+      col = mix(col, pal(0.02 + j * 0.05 + t * 0.1), inside(e - 0.38, W));
+      col = mix(col, pal(0.36 + j * 0.05 + t * 0.1), inside(e - 0.29, W));
+      col = mix(col, pal(0.72 + j * 0.05 + t * 0.1), inside(e - 0.20, W));
+      float heart = length((q - vec2(0.0, 0.46)) * vec2(1.1, 1.0)) - 0.11 - 0.03 * wave;
+      col = mix(col, DARK, inside(heart, W));
+      col = mix(col, LIGHT, line(d - 0.985, 0.013, W));
+      col *= 0.45 + 0.55 * smoothstep(0.0, 0.35, d);
+      h = 0.25 + 0.5 * d + 0.12 * barb * smoothstep(0.42, 0.5, e) + 0.18 * smoothstep(0.42, 0.10, e);
+      break;
+    }`],
+  ['Lace', /* glsl */ `
+    float t = uTime * 0.1, W = length(w), scale = 1.0, trap = 9.0, ring = 9.0;
+    vec2 z = p;
+    float s = 1.16 + 0.10 * sin(t * 1.7) + 0.05 * sin(p.y * 0.7);
+    for (int i = 0; i < 7; i++) {
+      z = -1.0 + 2.0 * fract(0.5 * z + 0.5);
+      float r2 = dot(z, z), k = s / r2;
+      z *= k;
+      scale *= k;
+      trap = min(trap, r2);
+      ring = min(ring, abs(r2 - 0.55) + 0.12 * float(i));
+    }
+    float d = 0.25 * abs(z.y) / scale;
+    float fine = clamp(1.3 - W * scale * 0.16, 0.0, 1.0);
+    float tone = 0.11 * log2(scale) + 0.5 * sqrt(trap) + t * 0.5;
+    vec3 col = pal(mix(0.15 * p.y, tone, 0.35 + 0.65 * fine));
+    col *= mix(0.7, 0.35 + 0.95 * smoothstep(0.0, 0.05, d), fine);
+    col = mix(col, DARK, 0.75 * fine * smoothstep(0.10, 0.0, trap));
+    col = mix(col, LIGHT, line(d, 0.0055, W * 0.6) * mix(0.4, 1.0, fine));
+    h = 0.5 + 0.4 * fine * (smoothstep(0.03, 0.0, d) - 0.6 * smoothstep(0.0, 0.10, d));`],
+  ['Bulges', /* glsl */ `
+    float t = uTime * 0.3;
+    vec2 id = floor((p + 1.0) / 2.0), q = p - id * 2.0;
+    float swell = 0.62 + 0.38 * sin(t + id.y * 1.9 + id.x * 3.1);
+    float r = length(q), R = 0.97, u = min(r / R, 1.0);
+    float zoom = mix(1.0, 0.34 + 0.66 * u * u, swell);
+    vec2 c = q * zoom * 4.0;
+    float W = length(w) * 4.0 * zoom;
+    vec2 s = sin(c * PI) / max(PI * W, 0.02);
+    float check = clamp(s.x, -1.0, 1.0) * clamp(s.y, -1.0, 1.0) * 0.5 + 0.5;
+    check = mix(check, 0.5, smoothstep(0.35, 0.9, W));
+    vec2 tile = floor(c);
+    vec3 warm = pal(0.10 * length(tile + 0.5) - t * 0.16 + id.y * 0.21);
+    vec3 cool = mix(DARK, pal(0.5 + 0.08 * length(tile + 0.5) - t * 0.16 + id.y * 0.21), 0.09);
+    float dome = sqrt(max(0.0, 1.0 - u * u)) * swell;
+    vec3 col = mix(cool, mix(warm, LIGHT, 0.25 * dome), check);
+    col *= 0.62 + 0.62 * dome;
+    h = 0.1 + 0.85 * dome + 0.05 * check;`],
+  ['Liquid', /* glsl */ `
+    float t = uTime * 0.16, v[3];
+    vec2 e = vec2(0.01, 0.0);
+    for (int k = 0; k < 3; k++) {
+      vec2 q = p * vec2(1.25, 0.8) + (k == 1 ? e.xy : k == 2 ? e.yx : e.yy);
+      for (int i = 1; i < 5; i++) {
+        float f = float(i);
+        q += vec2(0.62 / f * sin(f * 1.45 * q.y + t * 1.7 + f * 1.1), 0.55 / f * cos(f * 1.55 * q.x - t * 1.3 + f * 2.3));
+      }
+      v[k] = (q.x * 0.75 + q.y * 0.55) * 3.0;
+    }
+    vec2 g = vec2(v[1] - v[0], v[2] - v[0]) / 0.01;
+    float W = length(g * w * vec2(1.25, 0.8)) + 1e-4, band = floor(v[0]), f = v[0] - band;
+    float edge = min(f, 1.0 - f), soft = clamp(1.4 - W, 0.0, 1.0);
+    vec3 col = pal(mix(v[0] - 0.5, band, soft) * 0.137 + t * 0.12);
+    col *= mix(0.85, 0.50 + 0.75 * f, soft);
+    float thin = 0.5 + 0.5 * sin(band * 2.4);
+    col = mix(col, LIGHT, 0.8 * line(f - 0.62, 0.05, W) * step(0.55, thin));
+    col = mix(col, thin < 0.4 ? DARK : LIGHT, line(edge, 0.055, W));
+    h = mix(0.5, 0.15 + 0.7 * sin(PI * f), soft);`],
+  ['Flowers', /* glsl */ `
+    vec2 id;
+    vec2 c = honeycomb(p, id);
+    float k = hash(id), W = length(w) * 0.8, t = uTime * 0.22, r = length(c);
+    float leaf = abs(sin(p.y * 7.2552 + 0.0)) * abs(sin((p.y + p.x * 1.7320508) * 3.6276)) * abs(sin((p.y - p.x * 1.7320508) * 3.6276));
+    vec3 col = mix(DARK, pal(0.6 + k * 0.3), 0.18 + 0.5 * smoothstep(0.2, 0.6, leaf));
+    h = 0.08 + 0.1 * leaf;
+    for (int i = 0; i < 6; i++) {
+      float f = float(i), n = i < 3 ? 6.0 : i == 3 ? 5.0 : 4.0;
+      float a = atan(c.y, c.x) + (mod(f, 2.0) - 0.5) * t * 1.5 + f * PI / n;
+      float open = 1.0 + 0.10 * sin(t * 3.0 - f * 0.9 + k * 6.0);
+      float across = abs(mod(a, 2.0 * PI / n) * n / (2.0 * PI) - 0.5) * 2.0;
+      float size = (0.965 - 0.158 * f) * (f < 0.5 ? 1.0 : open);
+      float petal = size * (0.46 + 0.54 * pow(max(1.0 - across * across, 0.0), 0.6));
+      float d = r - petal, in_ = inside(d, W * 1.6);
+      col *= mix(1.0, 0.5, smoothstep(0.10, 0.0, d) * (1.0 - in_));
+      float vein = 0.5 + 0.5 * cos(across * 22.0);
+      vein = mix(0.5, vein, clamp(1.2 - 14.0 * W / max(r, 0.1), 0.0, 1.0));
+      vec3 paint = pal(0.1667 * f + k * 0.4 + t * 0.06 + 0.14 * r / size);
+      paint *= (0.45 + 0.75 * smoothstep(0.15, 0.95, r / size)) * (0.88 + 0.2 * vein);
+      col = mix(col, paint, in_);
+      col = mix(col, LIGHT, 0.85 * line(d + 0.012, 0.009, W * 1.4));
+      h = mix(h, 0.18 + 0.12 * f + 0.16 * (1.0 - across) * smoothstep(0.0, -0.1, d), in_);
+    }
+    float heart = r - 0.10;
+    col = mix(col, LIGHT, inside(heart, W));
+    h = mix(h, 1.0, inside(heart, W * 2.0));`],
+  ['Zigzag', /* glsl */ `
+    float t = uTime * 0.18, slope = 1.15 + 0.35 * sin(t * 0.9);
+    float y = p.y * 1.25 + slope * p.x, W = length(w * vec2(slope, 1.25)), id = floor(y), f = y - id;
+    float kind = mod(id, 4.0), k = id * 0.219 + t * 0.12;
+    vec3 col;
+    h = 0.35;
+    if (kind < 0.5) {
+      float s = fract(f * 4.0), e = min(s, 1.0 - s) * 0.25;
+      float on = smoothstep(-W, W, (s < 0.5 ? e : -e));
+      col = mix(pal(k), DARK, on);
+      h = 0.65 - 0.4 * on;
+    } else if (kind < 1.5) {
+      vec2 q = vec2(abs(fract(p.x * 3.0) - 0.5) / 3.0, (f - 0.5) / 1.25);
+      float d = q.x * 1.5 + abs(q.y) - 0.26, W2 = W * 1.3;
+      col = mix(pal(k + 0.5) * 0.7, pal(k + 0.02), inside(d, W2));
+      col = mix(col, LIGHT, inside(d + 0.11, W2));
+      col = mix(col, pal(k + 0.3), inside(d + 0.17, W2));
+      h = 0.3 + 0.55 * smoothstep(0.02, -0.2, d);
+    } else if (kind < 2.5) {
+      col = pal(k + 0.35 * f) * (0.65 + 0.5 * sin(PI * f));
+      h = 0.25 + 0.6 * sin(PI * f);
+    } else {
+      float x = abs(fract(p.x * 2.0) * 2.0 - 1.0), d = (f - x) * 0.6;
+      col = mix(pal(k), pal(k + 0.42), smoothstep(-W, W, d));
+      float in2 = min(abs(d), 1.0);
+      col = mix(col, DARK, line(in2 - 0.10, 0.03, W));
+      h = 0.35 + 0.4 * smoothstep(-0.05, 0.05, d);
+    }
+    float seam = min(f, 1.0 - f);
+    col = mix(col, LIGHT, line(seam, 0.045, W));
+    h = mix(h, 0.95, line(seam, 0.06, W + 0.02));`],
+  ['Gems', /* glsl */ `
+    vec2 id;
+    float t = uTime * 0.3;
+    vec2 c = honeycomb(p * 2.0, id);
+    float k = hash(id), W = length(w) * 1.6, hex = hexagon(c), r = length(c);
+    float a = atan(c.y, c.x), six = floor(a / (PI / 3.0) + 0.5) * PI / 3.0;
+    float twelve = (floor(a / (PI / 6.0)) + 0.5) * PI / 6.0;
+    float light = t * 1.4 + id.y * 0.5 + id.x * 0.8 + k * 1.5;
+    float girdle = 0.55 + 0.45 * cos(six - light), crown = 0.55 + 0.45 * cos(twelve * 2.0 + light * 1.3);
+    float inner = star(c, 6.0, 0.86, 0.80);
+    float facet = mix(girdle, crown, inside(inner, W));
+    vec3 stone = pal(0.055 * id.y + 0.12 * id.x + t * 0.05 + 0.05 * k);
+    vec3 col = stone * (0.28 + 1.05 * facet);
+    float table = hexagon(c.yx) - 0.44;
+    float tone = 0.65 + 0.35 * sin(light * 0.9 + c.x * 2.0 + c.y * 3.0);
+    col = mix(col, stone * tone + LIGHT * 0.30 * pow(tone, 6.0), inside(table, W));
+    col = mix(col, LIGHT, 0.5 * line(table, 0.012, W) + 0.35 * line(inner, 0.010, W));
+    col += LIGHT * 0.35 * pow(facet, 10.0) * (1.0 - inside(table, W));
+    float gap = hex - 0.93;
+    col = mix(col, DARK, smoothstep(-W, W, gap));
+    col = mix(col, LIGHT, 0.7 * line(gap + 0.01, 0.012, W));
+    h = mix(0.95 - 0.55 * smoothstep(0.44, 0.93, hex), 0.05, smoothstep(-W, W, gap));`],
+];
+
+export const PATTERNS = list.map(([name]) => name);
+
+export const patternsGLSL = (palettes) => /* glsl */ `
+#define PALETTES ${palettes}
+${helpers}
+${list.map(([, code], i) => `vec3 pattern${i}(vec2 p, vec2 w, out float h) {${code}\n    return col;\n}`).join('\n')}
+vec3 pattern(int kind, int set, vec2 p, vec2 w, out float h) {
+  gSet = set;
+  DARK = uDarkest[set];
+  LIGHT = uLightest[set];
+  ${list.map((_, i) => `if (kind == ${i}) return pattern${i}(p, w, h);`).join('\n  ')}
+  h = 0.0;
+  return vec3(0.0);
+}
+`;
