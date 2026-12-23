@@ -1,10 +1,10 @@
 // The walls. Each frame starts by painting one strip of pattern into a texture.
-// The walls then show that strip all the way round, mirrored, and so does the
+// The walls then show that strip repeated all the way round, and so does the
 // picture of the surroundings that the ice bends and reflects.
 
 import {
   BufferGeometry, CubeCamera, DoubleSide, Float32BufferAttribute, GLSL3, HalfFloatType, LinearFilter, LinearMipmapLinearFilter,
-  Mesh, RawShaderMaterial, Scene, Vector3, Vector4, WebGLCubeRenderTarget, WebGLRenderTarget,
+  Mesh, RawShaderMaterial, RepeatWrapping, Scene, Vector3, Vector4, WebGLCubeRenderTarget, WebGLRenderTarget,
 } from 'three';
 import { FullscreenPass } from '../../shared/fullscreen.js';
 import { darkest, lightest, PALETTES, paletteTexture } from './palettes.js';
@@ -12,8 +12,8 @@ import { pathGLSL, RADIUS } from './path.js';
 import { patternsGLSL } from './patterns.js';
 
 export const RIPPLES = 10;
-const ACROSS = 512;
-const ALONG = 3584;
+const ACROSS = 768;
+const ALONG = 3072;
 export const CHANGES = 6; // of pattern, in sight at once
 // Rows of the strip are spaced by the angle they are seen at, so that they are
 // closest together where the wall is nearest.
@@ -57,7 +57,7 @@ float radius(float s, float a) {
 void main() {
   vRel = rowToRel(position.y);
   float around = position.x * 6.2831853;
-  vAngle = around + uTwist * vRel + uSpin + 0.6 * sin((uS + vRel) * 0.19 - uAlive * 0.65); // wrung like a cloth
+  vAngle = around + uTwist * vRel + uSpin + 0.4 * sin((uS + vRel) * 0.19 - uAlive * 0.65); // wrung like a cloth
   vec3 place, along, right, up;
   pathAt(vRel, place, along, right, up);
   vec3 away = cos(around) * right + sin(around) * up;
@@ -81,7 +81,7 @@ uniform float uMirrors;
 uniform vec3 uEye, uGlow, uDepths;
 ${rowsGLSL}
 const float PI = 3.14159265, DEEP = 0.17;
-vec4 strip(vec2 q, vec2 dx, vec2 dy) { return textureGrad(uStrip, vec2(abs(mod(q.x + 1.0, 2.0) - 1.0), q.y), dx, dy); }
+vec4 strip(vec2 q, vec2 dx, vec2 dy) { return textureGrad(uStrip, q * vec2(0.5, 1.0), dx * vec2(0.5, 1.0), dy * vec2(0.5, 1.0)); }
 void main() {
   float wide = RADIUS * PI / uMirrors;
   vec2 q = vec2(vAngle * uMirrors / PI, relToRow(vRel));
@@ -145,26 +145,24 @@ uniform vec4 uRipples[${RIPPLES}]; // across, how far ahead, age, strength
 void main() {
   float wide = RADIUS * PI / uMirrors, rel = rowToRel(vUv.y);
   float c = cos(mix(LOW, HIGH, vUv.y)), pixel = RADIUS * (HIGH - LOW) / (c * c) / ${ALONG}.0;
-  vec2 spot = vec2(vUv.x * wide, rel), push = vec2(0.0);
+  vec2 spot = vec2(vUv.x * 2.0 * wide, rel), push = vec2(0.0);
   float wave = 0.0;
   for (int i = 0; i < ${RIPPLES}; i++) {
     vec4 r = uRipples[i];
     if (r.w <= 0.0) continue;
     vec2 d = spot - vec2(r.x * wide, r.y);
+    d.x = mod(d.x + wide, 2.0 * wide) - wide;
     float l = length(d), out_ = l - 2.1 * r.z;
     float lift = r.w * sin(out_ * 9.0) * exp(-out_ * out_ * 2.2) * exp(-1.1 * r.z) * smoothstep(0.0, 0.12, r.z);
     wave += lift;
     push += d / max(l, 1e-3) * lift * 0.13;
   }
   vec2 p = (spot + push) / wide + vec2(0.0, uDrift);
-  // Nothing keeps still: the strip sways between its mirrors, and a pulse runs down the hole.
+  // Nothing keeps still: the strip sways, and a pulse runs down the hole.
   float ahead = spot.y + uDrift * wide;
-  // It also slides sideways, so shapes run into their own reflections, merge and split.
-  vec2 sway = vec2(0.10 * sin(uAlive * 1.1 + p.y * 1.9), 0.13 * sin(uAlive * 0.9 - p.y * 1.3) * cos(PI * vUv.x));
-  float slide = uAlive * 0.17 + 0.55 * sin(p.y * 0.42 + uAlive * 0.45), surge = 0.42 * sin(p.y * 0.55 - uAlive * 0.8);
-  p += sway + vec2(slide, surge);
-  float pulse = pow(0.5 + 0.5 * sin(ahead * 0.62 - uAlive * 2.0 + 0.5 * cos(PI * vUv.x)), 5.0);
-  vec2 w = vec2(1.0 / ${ACROSS}.0, pixel / wide);
+  p += vec2(0.14 * sin(uAlive * 0.9 + p.y * 1.1), 0.09 * sin(uAlive * 0.9 - p.y * 1.3 + 2.0 * PI * vUv.x));
+  float pulse = pow(0.5 + 0.5 * sin(ahead * 0.62 - uAlive * 2.0 + 0.5 * cos(2.0 * PI * vUv.x)), 5.0);
+  vec2 w = vec2(2.0 / ${ACROSS}.0, pixel / wide);
   // A new pattern arrives behind a zigzag edge.
   float edge = 1e3, zigzag = 0.9 * abs(vUv.x - 0.5) + 0.25 * sin(vUv.x * 18.85);
   ivec2 show = uShow[0];
@@ -187,6 +185,7 @@ export class Wormhole {
   constructor(renderer, path) {
     this.strip = new WebGLRenderTarget(ACROSS, ALONG, {
       type: HalfFloatType, depthBuffer: false, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, generateMipmaps: true,
+      wrapS: RepeatWrapping,
       anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()),
     });
     this.surroundings = new WebGLCubeRenderTarget(256, { type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
