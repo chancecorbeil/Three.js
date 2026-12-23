@@ -10,7 +10,7 @@ import { RIPPLES } from './wormhole.js';
 const canvas = document.querySelector('#view');
 const message = document.querySelector('#message');
 const panel = document.querySelector('#panel');
-const FLOW = 0.35; // how much of the fall the patterns drift along with, so they do not flicker past
+const FLOW = 0.5; // how much of the fall the patterns drift along with, so they do not flicker past
 
 function start() {
   const renderer = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' });
@@ -26,11 +26,11 @@ function start() {
   const ripples = uniforms.uRipples.value;
   let latest = 0;
 
-  /** A ring that spreads over the walls, mirrored like everything on them. */
+  /** A ring that spreads over the walls, repeated like everything on them. */
   const ripple = (around, ahead, strength) => {
     const n = uniforms.uMirrors.value;
-    const across = ((around + uniforms.uTwist.value * ahead + uniforms.uSpin.value + 0.6 * Math.sin((state.s + ahead) * 0.19 - state.alive * 0.65)) * n) / Math.PI;
-    const x = Math.abs((((across + 1) % 2) + 2) % 2 - 1);
+    const across = ((around + uniforms.uTwist.value * ahead + uniforms.uSpin.value + 0.4 * Math.sin((state.s + ahead) * 0.19 - state.alive * 0.65)) * n) / Math.PI;
+    const x = ((across % 2) + 2) % 2;
     latest = (latest + 1) % RIPPLES;
     ripples[latest].set(x, ahead, 0, strength);
   };
