@@ -100,8 +100,8 @@ function shade(field, p, n, reach) {
 }
 
 // How far each bone reaches, for sharing the skin between them.
-const END = { hips: [0, 0.5, 0], head: [0, 0.98, 0], tipsL: [0.299, 0.531, -0.006], tipsR: [-0.299, 0.531, -0.006], thumbL: [0.27, 0.56, 0.021], thumbR: [-0.27, 0.56, 0.021], footL: [0.042, 0.02, 0.08], footR: [-0.042, 0.02, 0.08] };
-const THICK = { hips: 0.045, spine: 0.034, chest: 0.05, neck: 0.02, head: 0.07, clavicle: 0.02, arm: 0.015, forearm: 0.011, hand: 0.011, fingers: 0.005, tips: 0.005, thumb: 0.005, thigh: 0.03, shin: 0.017, foot: 0.011 };
+const END = { hips: [0, 0.5, 0], head: [0, 0.98, 0], tipsL: [0.283, 0.539, -0.006], tipsR: [-0.283, 0.539, -0.006], thumbL: [0.258, 0.564, 0.0172], thumbR: [-0.258, 0.564, 0.0172], footL: [0.036, 0.015, 0.075], footR: [-0.036, 0.015, 0.075] };
+const THICK = { hips: 0.04, spine: 0.029, chest: 0.044, neck: 0.016, head: 0.07, clavicle: 0.02, arm: 0.011, forearm: 0.0085, hand: 0.0095, fingers: 0.005, tips: 0.005, thumb: 0.005, thigh: 0.024, shin: 0.013, foot: 0.009 };
 const bones = BONES.map(([name, , from]) => {
   const child = BONES.find(([, parent]) => parent === name);
   return { name, from, to: END[name] ?? child?.[2] ?? from, thick: THICK[name.replace(/[LR]$/, '')] };
@@ -126,11 +126,11 @@ function share([x, y, z], allowed, sharp) {
 const side = (x) => (x >= 0 ? 'R' : 'L'); // the side a point is not on
 const PIECES = [
   {
-    field: body, low: [-0.27, -0.01, -0.09], high: [0.27, 0.83, 0.12], cell: 0.0046, reach: 0.12, sharp: 0.008,
+    field: body, low: [-0.27, -0.01, -0.09], high: [0.27, 0.83, 0.12], cell: 0.0042, reach: 0.12, sharp: 0.008,
     allowed: ([x]) => (name) => !/hand|finger|tips|thumb|head/.test(name) && !(Math.abs(x) > 0.012 && name.endsWith(side(x))),
   },
   { field: head, low: [-0.14, 0.77, -0.11], high: [0.14, 1.03, 0.11], cell: 0.0023, reach: 0.05, sharp: 0.012, allowed: () => (name) => /neck|head/.test(name) },
-  { field: hand, low: [0.19, 0.51, -0.032], high: [0.32, 0.64, 0.032], cell: 0.0015, reach: 0.03, sharp: 0.0025, allowed: () => (name) => /(forearm|hand|fingers|tips|thumb)L/.test(name) },
+  { field: hand, low: [0.19, 0.51, -0.032], high: [0.32, 0.64, 0.032], cell: 0.0013, reach: 0.03, sharp: 0.0025, allowed: () => (name) => /(forearm|hand|fingers|tips|thumb)L/.test(name) },
 ];
 
 function build({ field, low, high, cell, reach, sharp, allowed }) {

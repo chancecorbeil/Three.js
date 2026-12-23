@@ -1,5 +1,5 @@
-// What the fairy wears, all of it cut from the meadow: a skirt of dandelion
-// petals, leaves at the collar and shoulders, vines, and a crown of daisies.
+// What the fairy wears, all in white: a skirt of soft petals, petals at the
+// neckline and shoulders, fine cords, and a crown of small daisies.
 
 import { randomizer } from '../../shared/random.js';
 import { INDEX } from './rig.js';
@@ -14,7 +14,7 @@ const unit = (v) => {
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
-export const [PETAL, LEAF, VINE, DAISY, HEART] = [0, 1, 2, 3, 4];
+export const [PETAL, LEAF, CORD, DAISY, HEART] = [0, 1, 2, 3, 4];
 
 export function sew() {
   const random = randomizer(31);
@@ -32,22 +32,25 @@ export function sew() {
     const s = unit(cross(d, face));
     const f = unit(cross(s, d));
     const seed = random();
-    const rows = 7;
+    const [rows, half] = kind === PETAL ? [12, 3] : [7, 1];
+    const across = half * 2 + 1;
     for (let j = 0; j <= rows; j++) {
       const t = j / rows;
       const a = curl * t;
       const reach = curl ? [sin(a) / curl, (1 - cos(a)) / curl] : [t, 0];
-      const w = wide * (kind === LEAF ? 1.12 * sin(PI * (0.07 + t * 0.93) ** 0.72) + 0.015 : kind === DAISY ? 0.55 + 0.55 * sin(t * PI * 0.8) : 0.5 + 0.62 * t ** 0.6);
-      for (const u of [-1, 0, 1]) {
-        const cup = Math.abs(u) * w * 0.42;
+      const w = wide * (kind === LEAF ? 1.12 * sin(PI * (0.07 + t * 0.93) ** 0.72) + 0.015 : kind === DAISY ? 0.55 + 0.55 * sin(t * PI * 0.8) : (0.34 + 0.72 * t ** 0.75) * Math.sqrt(1 - Math.max(0, (t - 0.72) / 0.29) ** 2.4));
+      for (let i = -half; i <= half; i++) {
+        const u = i / half;
+        // Petals cup a little, and ruffle towards the hem.
+        const cup = Math.abs(u) ** 1.5 * w * 0.36 + (kind === PETAL ? sin(u * 7 + seed * 6 + t * 2) * t * t * w * 0.13 : 0);
         const p = at.map((v, c) => v + d[c] * reach[0] * long + f[c] * (reach[1] * long + cup) + s[c] * u * w);
         const n = unit(f.map((v, c) => v * cos(a) - d[c] * sin(a) - s[c] * u * 0.4));
         put(p, n, [u, t, kind, seed], [...color, sway * t ** 1.6], bone);
       }
     }
-    for (let j = 0; j < rows; j++) for (const c of [0, 1]) {
-      const b = from + j * 3 + c;
-      index.push(b, b + 1, b + 4, b, b + 4, b + 3);
+    for (let j = 0; j < rows; j++) for (let c = 0; c < half * 2; c++) {
+      const b = from + j * across + c;
+      index.push(b, b + 1, b + across + 1, b, b + across + 1, b + across);
     }
   };
   /** A twisted cord round a loop of points. */
@@ -64,7 +67,7 @@ export function sew() {
         for (let j = 0; j < m; j++) {
           const b = (j / m) * PI * 2;
           const normal = u.map((v, c) => v * cos(b) + w[c] * sin(b));
-          put(q.map((v, c) => v + normal[c] * thick * 0.7), normal, [cos(b), (i / n) * 30, VINE, 0.5], [...color, 0], bone);
+          put(q.map((v, c) => v + normal[c] * thick * 0.7), normal, [cos(b), (i / n) * 30, CORD, 0.5], [...color, 0], bone);
         }
       });
       for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) {
@@ -75,57 +78,59 @@ export function sew() {
   };
   const ring = (n, act) => Array.from({ length: n }, (_, i) => act((i / n) * PI * 2, i));
 
-  // Skirt: rows of petals, longest underneath, with a few leaves over the top.
-  const GOLD = [1.0, 0.60, 0.05], AMBER = [0.95, 0.40, 0.02], LIME = [0.10, 0.26, 0.05], MOSS = [0.055, 0.17, 0.05];
-  for (const [n, y, tilt, long, wide, color, curl, kind] of [
-    [30, 0.572, 1.17, 0.195, 0.0125, AMBER, -0.35, PETAL], [30, 0.576, 1.0, 0.185, 0.0125, mix(AMBER, GOLD, 0.6), -0.45, PETAL],
-    [28, 0.580, 0.80, 0.165, 0.0125, GOLD, -0.6, PETAL], [22, 0.584, 0.58, 0.125, 0.0115, mix(GOLD, [1, 0.85, 0.3], 0.5), -0.75, PETAL],
-    [13, 0.588, 0.72, 0.082, 0.0145, LIME, -0.9, LEAF],
+  // Skirt: rows of petals, longest underneath, falling in a soft bell
+  const WHITE = [0.84, 0.84, 0.88], PEARL = [0.66, 0.69, 0.82], BLUSH = [0.80, 0.72, 0.78], SILVER = [0.62, 0.60, 0.58], SAGE = [0.24, 0.34, 0.22], MINT = [0.38, 0.48, 0.34];
+  for (const [n, y, tilt, long, wide, color, curl] of [
+    [13, 0.574, 1.20, 0.225, 0.0300, PEARL, 0.10], [13, 0.577, 1.04, 0.205, 0.0285, BLUSH, 0.16],
+    [12, 0.581, 0.86, 0.165, 0.0260, WHITE, 0.30], [11, 0.585, 0.66, 0.115, 0.0205, WHITE, 0.55],
   ]) {
-    ring(n, (a, i) => {
-      const jitter = (random() - 0.5) * 0.16;
-      const b = a + jitter + y * 40 + (i % 2) * 0.03;
+    ring(n, (a) => {
+      const b = a + (random() - 0.5) * 0.14 + y * 40;
       const out_ = [cos(b), 0, sin(b)];
-      const t = tilt + (random() - 0.5) * 0.14;
+      const t = tilt + (random() - 0.5) * 0.08;
       const way = [out_[0] * cos(t), -sin(t), out_[2] * cos(t)];
-      blade({ bone: 'hips', at: [cos(b) * 0.0425, y, sin(b) * 0.0335 - 0.002], way, face: [out_[0] * sin(t), cos(t), out_[2] * sin(t)], long: long * (0.88 + random() * 0.24), wide, curl: curl * -0.5 - 0.2 * random(), kind, color, sway: 1 });
+      // Bend downwards first, then lift at the hem.
+      blade({ bone: 'hips', at: [cos(b) * 0.0345, y, sin(b) * 0.0275 - 0.002], way, face: [out_[0] * sin(t), cos(t), out_[2] * sin(t)], long: long * (0.93 + random() * 0.14), wide, curl: -curl - 0.12 * random(), kind: PETAL, color, sway: 1 });
     });
   }
-  cord('hips', ring(56, (a) => [cos(a) * 0.0435, 0.591 + sin(a * 2) * 0.002, sin(a) * 0.0345 - 0.002]), 0.0034, [0.16, 0.12, 0.05], 9);
+  cord('hips', ring(56, (a) => [cos(a) * 0.0358, 0.592 + sin(a * 2) * 0.0015, sin(a) * 0.0287 - 0.002]), 0.0020, SILVER, 11);
 
-  // Collar
-  for (const [n, tilt, long, wide, color, kind] of [[15, 0.12, 0.050, 0.0105, MOSS, LEAF], [20, 0.42, 0.040, 0.0062, GOLD, PETAL], [16, 0.75, 0.030, 0.0055, mix(GOLD, [1, 0.85, 0.3], 0.5), PETAL]]) {
+  // A choker, and petals round the neckline
+  cord('neck', ring(40, (a) => [cos(a) * 0.0176, 0.796 + sin(a) * -0.0015, sin(a) * 0.0176 - 0.0105]), 0.0011, SILVER, 9);
+  for (const [n, y, rx, rz, long, wide, color] of [[17, 0.7485, 0.052, 0.036, 0.034, 0.0098, PEARL], [15, 0.751, 0.050, 0.035, 0.026, 0.0082, WHITE]]) {
     ring(n, (a) => {
-      const b = a + (random() - 0.5) * 0.12 + tilt;
-      blade({ bone: 'chest', at: [cos(b) * 0.0265, 0.784 + tilt * 0.004, sin(b) * 0.0255 - 0.012], way: [cos(b) * cos(tilt), sin(tilt) - 0.15, sin(b) * cos(tilt)], face: [-cos(b) * 0.3, 1, -sin(b) * 0.3], long, wide, curl: kind === LEAF ? -0.9 : -0.3, kind, color, sway: 0.12 });
+      const b = a + (random() - 0.5) * 0.12 + long * 50;
+      const [c, d] = [cos(b), sin(b)];
+      blade({ bone: 'chest', at: [c * rx, y - 0.007 * Math.max(0, d) + 0.004 * Math.abs(c), d * rz - 0.007], way: [c * 0.62, -0.78, d * 0.62], face: [c, 0.55, d], long, wide, curl: 0.35, kind: PETAL, color, sway: 0.06 });
     });
   }
   for (const [side, s] of [['L', 1], ['R', -1]]) {
-    // Shoulders
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 5 - 0.5) * 2.5;
-      const top = [s * 0.707, 0.707, 0];
-      const round = [top[0] * cos(a), top[1] * cos(a), sin(a)];
-      blade({ bone: `arm${side}`, at: [s * 0.068 + round[0] * 0.016, 0.764 + round[1] * 0.017, -0.01 + round[2] * 0.017], way: [s * 0.75 + round[0] * 0.35, -0.55 + round[1] * 0.35, round[2] * 0.45], face: round, long: 0.062 - Math.abs(a) * 0.012, wide: 0.0155, curl: -0.7, kind: LEAF, color: i % 2 ? LIME : MOSS, sway: 0.1 });
+    // Small sleeves, off the shoulder
+    for (const [n, long, wide, color] of [[6, 0.040, 0.0110, PEARL], [5, 0.030, 0.0098, WHITE]]) for (let i = 0; i < n; i++) {
+      const a = ((i / (n - 1)) - 0.5) * 3.4;
+      const d = [s * 0.70, -0.714, 0];
+      const round = [s * 0.714 * cos(a), 0.70 * cos(a), sin(a)];
+      const from = [s * 0.076, 0.745, -0.01];
+      blade({ bone: `arm${side}`, at: from.map((v, c) => v + round[c] * 0.0122), way: d.map((v, c) => v + round[c] * 0.42), face: round, long, wide, curl: -0.25, kind: PETAL, color, sway: 0.08 });
     }
-    // Vines at the wrists
+    // A fine cord and three petals at each wrist
     const [f, h] = [JOINT[`forearm${side}`], JOINT[`hand${side}`]];
     const d = unit(h.map((v, c) => v - f[c]));
     const [u, w] = [unit(cross(d, [0, 0, 1])), [0, 0, 1]];
-    for (const back of [0.045, 0.036]) {
+    for (const back of [0.041, 0.036]) {
       const c = h.map((v, e) => v - d[e] * back);
-      cord(`forearm${side}`, ring(26, (a) => c.map((v, e) => v + (u[e] * cos(a) + w[e] * sin(a)) * 0.0118 + d[e] * sin(a) * 0.003)), 0.0016, [0.10, 0.15, 0.05], 5);
+      cord(`forearm${side}`, ring(26, (a) => c.map((v, e) => v + (u[e] * cos(a) + w[e] * sin(a)) * 0.0091 + d[e] * sin(a) * 0.002)), 0.0009, SILVER, 6);
     }
-    ring(6, (a) => {
+    for (const a of [2.4, 3.1, 3.8]) {
       const o = u.map((v, e) => v * cos(a) + w[e] * sin(a));
-      blade({ bone: `forearm${side}`, at: h.map((v, e) => v - d[e] * 0.041 + o[e] * 0.0115), way: d.map((v, e) => -v * 0.9 + o[e] * 0.55), face: o, long: 0.024, wide: 0.0058, curl: -0.6, kind: LEAF, color: LIME });
-    });
-    // Leaves folded over the tops of the slippers
-    ring(9, (a) => {
-      const o = [cos(a), 0, sin(a)];
-      blade({ bone: `shin${side}`, at: [s * 0.04 + o[0] * 0.0105, 0.078, -0.006 + o[2] * 0.0105], way: [o[0] * 0.75, 0.65, o[2] * 0.75], face: [-o[0], 0.6, -o[2]], long: 0.034, wide: 0.0078, curl: -1.3, kind: LEAF, color: MOSS });
-    });
-    cord(`shin${side}`, ring(24, (a) => [s * 0.04 + cos(a) * 0.0118, 0.078, -0.006 + sin(a) * 0.0118]), 0.0016, [0.16, 0.12, 0.05], 5);
+      blade({ bone: `forearm${side}`, at: h.map((v, e) => v - d[e] * 0.038 + o[e] * 0.0088), way: d.map((v, e) => -v * 0.9 + o[e] * 0.5), face: o, long: 0.017, wide: 0.0048, curl: -0.4, kind: PETAL, color: WHITE });
+    }
+    // A bow of petals at each ankle
+    cord(`shin${side}`, ring(24, (a) => [s * 0.035 + cos(a) * 0.0090, 0.072, -0.006 + sin(a) * 0.0090]), 0.0009, SILVER, 6);
+    for (const a of [-0.5, 0.5, 2.6, 3.7]) {
+      const o = [cos(a) * s, 0, sin(a)];
+      blade({ bone: `shin${side}`, at: [s * 0.035 + o[0] * 0.0088, 0.072, -0.006 + o[2] * 0.0088], way: [o[0], 0.45, o[2]], face: [-o[0] * 0.5, 1, -o[2] * 0.5], long: 0.018, wide: 0.0052, curl: -0.6, kind: PETAL, color: WHITE });
+    }
   }
 
   // Crown: march out from the middle of the head to find where hair will be.
@@ -133,24 +138,24 @@ export function sew() {
     const d = unit([cos(a), up, sin(a)]);
     let t = 0.2;
     while (t < 0.8 && head(...headToWorld([d[0] * t, 0.66 + d[1] * t, -0.05 + d[2] * t]), false) < 0) t += 0.005;
-    t += 0.075;
+    t += 0.07;
     return { at: headToWorld([d[0] * t, 0.66 + d[1] * t, -0.05 + d[2] * t]), d };
   };
   const height = (a) => 0.36 + 0.12 * sin(a);
-  cord('head', ring(70, (a) => rest(a, height(a)).at), 0.0026, [0.09, 0.13, 0.05], 11);
-  ring(26, (a, i) => {
+  cord('head', ring(70, (a) => rest(a, height(a)).at), 0.0015, [0.20, 0.24, 0.14], 11);
+  ring(30, (a, i) => {
     const { at, d } = rest(a, height(a));
     const run = [-sin(a), 0, cos(a)];
-    blade({ bone: 'head', at, way: run.map((v, c) => v * 0.8 + d[c] * 0.5 + (c === 1 ? (i % 2 ? 0.7 : -0.35) : 0)), face: d, long: 0.030 + random() * 0.012, wide: 0.0072, curl: -0.5, kind: LEAF, color: i % 3 ? MOSS : LIME, sway: 0.05 });
+    blade({ bone: 'head', at, way: run.map((v, c) => v * 0.8 + d[c] * 0.5 + (c === 1 ? (i % 2 ? 0.7 : -0.35) : 0)), face: d, long: 0.018 + random() * 0.008, wide: 0.0040, curl: -0.5, kind: LEAF, color: i % 3 ? SAGE : MINT, sway: 0.05 });
   });
-  for (const [a, size] of [[0.35, 0.8], [0.85, 1.1], [1.32, 0.85], [1.85, 1.25], [2.4, 0.9], [2.95, 1.1], [3.7, 0.8], [4.5, 1], [5.4, 0.9]]) {
+  for (const [a, size] of [[0.2, 0.7], [0.62, 0.9], [0.98, 0.65], [1.3, 1.0], [1.66, 0.7], [2.0, 0.95], [2.36, 0.65], [2.75, 0.9], [3.3, 0.7], [3.9, 0.85], [4.5, 0.7], [5.1, 0.9], [5.7, 0.7]]) {
     const { at, d } = rest(a, height(a) + 0.02);
     const u = unit(cross(d, [0, 1, 0]));
     const w = cross(u, d);
     const middle = at.map((v, c) => v + d[c] * 0.004);
-    ring(11, (b) => {
+    ring(13, (b) => {
       const o = u.map((v, c) => v * cos(b) + w[c] * sin(b));
-      blade({ bone: 'head', at: middle.map((v, c) => v + o[c] * 0.002 * size), way: o.map((v, c) => v + d[c] * 0.28), face: d, long: 0.0165 * size, wide: 0.0036 * size, curl: -0.5, kind: DAISY, color: [0.92, 0.90, 0.95] });
+      blade({ bone: 'head', at: middle.map((v, c) => v + o[c] * 0.002 * size), way: o.map((v, c) => v + d[c] * 0.28), face: d, long: 0.0165 * size, wide: 0.0032 * size, curl: -0.5, kind: DAISY, color: [0.92, 0.90, 0.95] });
     });
     const from = count();
     for (let j = 0; j <= 4; j++) for (let i = 0; i < 8; i++) {

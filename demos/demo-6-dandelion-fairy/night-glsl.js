@@ -103,7 +103,8 @@ vec3 misty(vec3 color, vec3 p) {
   float f = 1.0 - exp(-max(0.0, d - 2.5) * (0.018 + 0.050 * low));
   vec2 a = vec2(atan(dir.x, -dir.z) / 6.2831853 + 0.5, 0.512);
   vec3 haze = textureLod(uSky, a, 5.0).rgb * 0.75 + glowAt(p) * 0.05 * low;
-  return mix(color, haze, f * 0.94);
+  // Never below black: one such pixel would become a dark hole in the bloom.
+  return mix(max(color, vec3(0.0)), haze, f * 0.94);
 }
 /** Widens a line so it never gets thinner than a pixel, or sharper than its distance allows. x: width, y: opacity. */
 vec2 fineLine(float width, float depth) {

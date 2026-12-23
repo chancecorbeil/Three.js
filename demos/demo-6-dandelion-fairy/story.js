@@ -364,7 +364,7 @@ export class Story {
         const along = new Vector3(-0.50 * side, 0.1, 0.86).applyQuaternion(q);
         along.addScaledVector(axis, -along.dot(axis)).normalize();
         const palm = i ? new Vector3().crossVectors(axis, along) : new Vector3().crossVectors(along, axis);
-        const wrist = grip.addScaledVector(along, -0.040).addScaledVector(palm, -0.0135);
+        const wrist = grip.addScaledVector(along, -0.034).addScaledVector(palm, -0.0118);
         const h = hand.hold;
         // Swing in from the side rather than straight through the stalk.
         const arc = part === 'reach' ? sin(h * PI) * 0.05 : 0;
