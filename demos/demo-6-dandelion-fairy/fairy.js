@@ -4,9 +4,10 @@ import {
   BufferAttribute, BufferGeometry, CustomBlending, Float32BufferAttribute, GLSL3, Group, Mesh, OneFactor, OneMinusSrcAlphaFactor,
   RawShaderMaterial, Vector2, Vector3,
 } from 'three';
-import url from './fairy.bin?url';
+import { loadFace, lashes, MOVES, open } from './face.js';
+import bodyUrl from './fairy.bin?url';
 import { combHair } from './hair.js';
-import { common, night } from './night-glsl.js';
+import { common, night, tints } from './night-glsl.js';
 import { INDEX, Rig } from './rig.js';
 import { BONES, EYE, HEAD } from './skeleton.js';
 import { sew } from './wardrobe.js';
@@ -17,15 +18,7 @@ const vec = (v) => `vec3(${v.map(f).join(', ')})`;
 
 /** Reads fairy.bin, which sculpt/build.js writes. */
 async function loadBody() {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`The fairy could not be loaded (${response.status})`);
-  const file = await response.arrayBuffer();
-  let at = 0;
-  const take = (Type, count) => {
-    const array = new Type(file, at, count);
-    at += Math.ceil(array.byteLength / 4) * 4;
-    return array;
-  };
+  const take = await open(bodyUrl);
   const piece = (mirror) => {
     const [count, corners] = take(Uint32Array, 2);
     const box = take(Float32Array, 6);
@@ -43,7 +36,7 @@ async function loadBody() {
     };
     return mirror ? [build(false), build(true)] : [build(false)];
   };
-  return [...piece(false), ...piece(false), ...piece(true)];
+  return [...piece(false), ...piece(true)];
 }
 
 const skeleton = /* glsl */ `
@@ -57,40 +50,19 @@ const face = /* glsl */ `
 uniform float uPuff, uPurse, uSmile, uBreathe, uBlink, uBrow;
 const vec3 HEAD = ${vec(HEAD.at)};
 const float HEAD_SIZE = ${f(HEAD.size)};
-/** The face moves by pushing small areas of it about. Position in head units, chin at y = 0. */
-vec3 express(vec3 h) {
-  vec3 m = vec3(abs(h.x), h.yz);
-  float side = h.x < 0.0 ? -1.0 : 1.0;
-  vec3 q = m - vec3(0.18, 0.235, 0.24);
-  float cheek = exp(-dot(q, q) * 48.0);
-  vec3 d = vec3(0.75, 0.0, 0.62) * cheek * 0.062 * uPuff;
-  q = (m - vec3(0.0, 0.192, 0.38)) * vec3(0.75, 1.35, 1.0);
-  float mouth = exp(-dot(q, q) * 95.0);
-  d.x -= m.x * 0.62 * uPurse * mouth;
-  d.z += 0.045 * uPurse * mouth;
-  d.y -= (m.y - 0.192) * -0.30 * uPurse * mouth;
-  q = m - vec3(0.086, 0.200, 0.36);
-  float corner = exp(-dot(q, q) * 210.0);
-  d += vec3(0.020, 0.036, -0.010) * corner * uSmile;
-  d += vec3(0.008, 0.018, 0.016) * cheek * uSmile;
-  d.x *= side;
-  return h + d;
-}`;
+const vec3 EYE = ${vec(EYE.at)};
+const float EYE_SIZE = ${f(EYE.radius)};`;
 
 const skinPaint = /* glsl */ `
-const vec3 SKIN = vec3(0.60, 0.325, 0.215);
+const vec3 SKIN = vec3(0.66, 0.385, 0.275);
 const vec3 HAIR = vec3(0.36, 0.165, 0.055);
-float almond(vec2 p) {
-  p -= vec2(${f(EYE.at[0])}, ${f(EYE.at[1])});
-  float v = p.y - p.x * 0.20;
-  return max(length(vec2(p.x, v + 0.086)) - 0.158, length(vec2(p.x, v - 0.142)) - 0.196);
-}`;
+const vec3 EYE = ${vec(EYE.at)};`;
 
 const SKINNED = { side: 2 };
 const LAYERED = { transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor, side: 2 };
 
 export async function createFairy(renderer) {
-  const pieces = await loadBody();
+  const [pieces, head] = await Promise.all([loadBody(), loadFace()]);
   const rig = new Rig();
   const uniforms = {
     ...common,
@@ -123,15 +95,6 @@ export async function createFairy(renderer) {
     centroid out float vShade;
     void main() {
       vec3 p = position, n = normal.xyz;
-      ${part === 'head' ? `
-      vec3 h = (p - HEAD) / HEAD_SIZE;
-      // Bend the normals with the face: feel out how two neighbours move.
-      vec3 a = normalize(cross(n, abs(n.y) < 0.9 ? vec3(0, 1, 0) : vec3(1, 0, 0)));
-      vec3 b = cross(n, a);
-      vec3 q = express(h), r = express(h + a * 0.01), s = express(h + b * 0.01);
-      vec3 bent = cross(r - q, s - q);
-      n = normalize(bent * sign(dot(bent, n)));
-      p = q * HEAD_SIZE + HEAD;` : ''}
       ${part === 'body' ? `
       // Ribs swell with a breath.
       float ribs = exp(-pow((p.y - 0.70) / 0.05, 2.0)) * smoothstep(0.062, 0.045, abs(p.x));
@@ -139,7 +102,7 @@ export async function createFairy(renderer) {
       mat4 m = skin();
       vPlace = (m * vec4(p, 1.0)).xyz;
       vNormal = mat3(m) * n;
-      vRest = ${part === 'head' ? '(position - HEAD) / HEAD_SIZE' : 'position'};
+      vRest = position;
       vShade = normal.w;
       gl_Position = projectionMatrix * viewMatrix * vec4(vPlace, 1.0);
     }`;
@@ -152,58 +115,76 @@ export async function createFairy(renderer) {
       return c + (MOONSHINE * 0.30 * max(0.0, dot(n, uMoonDir) + 0.35) + glowAt(p) * 0.12) * rim * shade;
     }`;
 
-  const headMaterial = surface(skinVertex('head'), /* glsl */ `${skinPaint}${skinLight}
+  const headMaterial = surface(/* glsl */ `
+    in vec3 position;
+    in vec4 normal, paint;
+    ${MOVES.map((name) => `in vec3 ${name}, ${name}Normal;`).join('\n    ')}
+    centroid out vec3 vPlace, vNormal, vRest;
+    centroid out vec4 vPaint;
+    centroid out float vShade;
+    void main() {
+      vec3 h = position, n = normal.xyz;
+      ${MOVES.map((name, i) => `h += ${name} * u${name[0].toUpperCase()}${name.slice(1)} * ${f(head.scales[i])}; n += ${name}Normal * u${name[0].toUpperCase()}${name.slice(1)} * 2.0;`).join('\n      ')}
+      // Lids slide over the eye, not through it.
+      vec3 middle = vec3(sign(h.x) * EYE.x, EYE.yz);
+      vec3 from = h - middle;
+      float near = step(0.45, max(paint.z, paint.w)) * step(0.0, from.z);
+      h = middle + from * max(1.0, near * EYE_SIZE * 1.025 / max(length(from), 1e-4));
+      mat4 m = uBones[${INDEX.neck}] + (uBones[${INDEX.head}] - uBones[${INDEX.neck}]) * smoothstep(-0.16, 0.10, position.y);
+      vPlace = (m * vec4(h * HEAD_SIZE + HEAD, 1.0)).xyz;
+      vNormal = mat3(m) * normalize(n);
+      vRest = position;
+      vPaint = paint;
+      vShade = normal.w;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vPlace, 1.0);
+    }`, /* glsl */ `${skinPaint}${skinLight}
     centroid in vec3 vPlace, vNormal, vRest;
+    centroid in vec4 vPaint;
     centroid in float vShade;
-    uniform float uPurse, uBlink, uBrow;
+    uniform float uBrow;
     out vec4 outColor;
+    float spot(vec3 h, vec3 at, float tight) { vec3 d = h - at; return exp(-dot(d, d) * tight); }
     void main() {
       vec3 h = vec3(abs(vRest.x), vRest.yz);
       vec3 v = normalize(cameraPosition - vPlace), n = normalize(vNormal);
-      vec3 c = SKIN;
       float front = smoothstep(0.05, 0.2, h.z);
+      vec3 c = SKIN;
       // Blush on cheeks, nose and ear tips
-      float blush = exp(-dot((h - vec3(0.180, 0.275, 0.28)) * vec3(1.0, 1.3, 1.0), (h - vec3(0.180, 0.275, 0.28)) * vec3(1.0, 1.3, 1.0)) * 70.0) * 0.85;
-      blush += exp(-dot(h - vec3(0.0, 0.33, 0.44), h - vec3(0.0, 0.33, 0.44)) * 420.0) * 0.5;
-      blush += smoothstep(0.44, 0.62, h.x) * 0.8;
-      c = mix(c, vec3(0.64, 0.17, 0.12), blush * 0.50);
+      float blush = spot(h, vec3(0.215, 0.335, 0.33), 85.0) * 0.8 + spot(h, vec3(0.0, 0.36, 0.56), 260.0) * 0.35 + vPaint.y * smoothstep(0.42, 0.62, h.y) * 0.7;
+      c = mix(c, vec3(0.72, 0.21, 0.17), blush * 0.42);
       // Freckles that catch the light like gold dust
-      vec2 grid = h.xy * 46.0;
+      vec2 grid = h.xy * 62.0;
       vec2 cell = floor(grid);
-      float fleck = smoothstep(0.30, 0.12, length(fract(grid) - 0.3 - 0.4 * vec2(hash(cell), hash(cell + 7.0)))) * step(0.52, hash(cell + 3.0));
-      fleck *= 0.6 * smoothstep(0.14, 0.04, length((h.xy - vec2(0.12, 0.315)) * vec2(0.8, 1.7))) * front;
+      float fleck = smoothstep(0.26, 0.10, length(fract(grid) - 0.3 - 0.4 * vec2(hash(cell), hash(cell + 7.0)))) * step(0.55, hash(cell + 3.0));
+      fleck *= smoothstep(0.13, 0.04, length((h.xy - vec2(0.12, 0.375)) * vec2(0.8, 1.7))) * front;
       // Lips
-      float line = 0.191 + 1.1 * h.x * h.x;
-      float bow = h.y > line ? 0.031 - 0.006 * smoothstep(0.018, 0.0, h.x) : 0.038;
-      float lip = length(vec2(h.x / 0.100, (h.y - line) / bow * (1.0 + h.x * 3.0)));
-      float lips = smoothstep(1.1, 0.75, lip) * front;
-      c = mix(c, vec3(0.72, 0.205, 0.195), lips * 0.75);
-      float gap = smoothstep(0.0075, 0.001, abs(h.y - line)) * smoothstep(0.096, 0.066, h.x) * front;
-      float hole = smoothstep(1.0, 0.55, length(vec2(h.x / 0.032, (h.y - line) / 0.014))) * uPurse * front;
-      c *= 1.0 - max(gap * 0.72, hole * 0.95);
-      // Eyelids: a wash of colour, then a dark line at the edge
-      float rim = almond(h.xy);
-      float above = smoothstep(-0.03, 0.03, h.y - ${f(EYE.at[1])} - (h.x - ${f(EYE.at[0])}) * 0.20);
-      c = mix(c, vec3(0.50, 0.21, 0.20), smoothstep(0.075, 0.01, rim) * above * front * 0.50);
-      c = mix(c, vec3(0.018, 0.010, 0.012), smoothstep(0.017, 0.007, rim) * smoothstep(-0.012, -0.002, rim) * mix(0.10, 0.92, above * smoothstep(0.035, 0.11, h.x)) * front);
+      float lips = smoothstep(0.30, 0.62, vPaint.x);
+      c = mix(c, vec3(0.70, 0.17, 0.17), lips * 0.72);
+      // A wash of pearl and rose on the lids, and a fine dark line at the lashes
+      float above = smoothstep(-0.02, 0.03, h.y - EYE.y);
+      c = mix(c, vec3(0.62, 0.27, 0.36), smoothstep(0.55, 0.95, vPaint.z) * 0.55 * above);
+      c = mix(c, vec3(0.030, 0.014, 0.016), smoothstep(0.90, 0.965, vPaint.z) * 0.92);
+      c = mix(c, vec3(0.20, 0.07, 0.06), smoothstep(0.91, 0.98, vPaint.w) * 0.45);
       // Brows, drawn hair by hair
-      float x = (h.x - 0.062) / 0.205;
-      float arch = 0.598 + 0.045 * sin(clamp(x, 0.0, 1.0) * 2.1) - 0.02 * x + uBrow * 0.035 * (1.0 - x * 0.5);
-      float wide = 0.0105 * smoothstep(-0.08, 0.12, x) * (1.0 - 0.75 * smoothstep(0.45, 1.02, x));
-      float hairs = 0.72 + 0.28 * sin((h.x * 1.2 - h.y) * 420.0 + sin(h.x * 90.0));
-      float brow = smoothstep(wide + 0.006, wide - 0.004, abs(h.y - arch)) * step(-0.08, x) * step(x, 1.05) * front;
-      c = mix(c, HAIR * 0.55, brow * hairs * 0.80);
+      float x = (h.x - 0.055) / 0.175;
+      float arch = 0.560 + 0.034 * sin(clamp(x, 0.0, 1.0) * 2.2) - 0.012 * x;
+      float wide = 0.0098 * smoothstep(-0.10, 0.15, x) * (1.0 - 0.8 * smoothstep(0.40, 1.02, x));
+      float hairs = 0.62 + 0.38 * sin((h.x * 1.2 - h.y) * 700.0 + sin(h.x * 130.0));
+      float brow = smoothstep(wide + 0.007, wide - 0.005, abs(h.y - arch)) * smoothstep(-0.08, 0.03, x) * step(x, 1.05) * front;
+      c = mix(c, HAIR * 0.6, brow * hairs * 0.75);
       // Scalp under the hair
-      float start = 0.24 + 0.55 * smoothstep(-0.16, 0.24, h.z);
-      float scalp = smoothstep(-0.03, 0.02, h.y - start + 0.012 * sin(vRest.x * 130.0)) * step(h.x, 0.40);
-      c = mix(c, HAIR * 0.45, scalp);
-      // The hollow beside each eye is lit softly, or its shadow reads as a frown.
-      float hollow = smoothstep(0.17, 0.05, length((h.xy - vec2(0.085, 0.50)) * vec2(1.0, 0.85))) * front;
-      n = normalize(mix(n, normalize(vNormal + v * 1.6), hollow));
-      vec3 light = flesh(vPlace, n, v, c, mix(vShade, 1.0, hollow), 1.0 + lips * 1.2);
-      light += vec3(1.0, 0.66, 0.25) * fleck * (0.05 + 0.5 * pow(max(dot(n, normalize(v + vec3(0.2, 0.5, 0.1))), 0.0), 8.0)) * 0.55;
+      float start = 0.24 + 0.60 * smoothstep(-0.03, 0.43, h.z);
+      float scalp = smoothstep(-0.03, 0.03, h.y - start + 0.012 * sin(vRest.x * 130.0)) * (1.0 - smoothstep(0.1, 0.3, vPaint.y));
+      c = mix(c, HAIR * 0.5, scalp);
+      float open = vShade * smoothstep(0.02, 0.22, vShade);
+      vec3 light = flesh(vPlace, n, v, c, open, 1.0 + lips * 1.6);
+      light += vec3(1.0, 0.66, 0.25) * fleck * (0.03 + 0.5 * pow(max(dot(n, normalize(v + vec3(0.2, 0.5, 0.1))), 0.0), 8.0)) * 0.30;
+      // Pearl dust along the cheekbones and lids, which turns colour as she moves
+      float dust = spot(h, vec3(0.235, 0.415, 0.33), 150.0) + 0.7 * smoothstep(0.45, 0.8, vPaint.z) * above;
+      vec3 pearl = 0.5 + 0.5 * cos(6.2831853 * (dot(n, v) * 1.6 + vec3(0.0, 0.33, 0.67)));
+      light += pearl * dust * (0.035 + 0.10 * step(0.93, hash(floor(vRest * 420.0))));
       // Light through the thin ears
-      light += vec3(0.55, 0.10, 0.05) * MOONSHINE * smoothstep(0.38, 0.5, h.x) * max(0.0, dot(-v, uMoonDir)) * 0.7;
+      light += vec3(0.55, 0.10, 0.05) * MOONSHINE * vPaint.y * max(0.0, dot(-v, uMoonDir)) * 0.7;
       outColor = vec4(misty(light, vPlace), 1.0);
     }`);
 
@@ -273,105 +254,64 @@ export async function createFairy(renderer) {
       outColor = vec4(misty(flesh(vPlace, n, v, c, vShade, 1.0), vPlace), 1.0);
     }`);
 
-  // Eyes, lids and lashes: kind 0, 1, 2. Drawn round the middle of each eye.
+  // Each eye is a ball, drawn in rings round its gaze.
   const eyes = (() => {
-    const position = [], look = [], index = [];
-    for (const side of [1, -1]) {
-      for (const kind of [0, 1]) {
-        const from = look.length / 4;
-        const [rows, around] = [kind ? 14 : 24, 32];
-        for (let j = 0; j <= rows; j++) for (let i = 0; i <= around; i++) {
-          // The eye's rings run round its gaze; the lid is the upper half of a shell.
-          const e = kind ? (j / rows) * Math.PI * 0.5 : (j / rows) * Math.PI * 0.62;
-          const a = (i / around) * Math.PI * 2;
-          const p = kind ? [Math.cos(e) * Math.cos(a), Math.sin(e), Math.cos(e) * Math.sin(a)] : [Math.sin(e) * Math.cos(a), Math.sin(e) * Math.sin(a), Math.cos(e)];
-          position.push(...p);
-          look.push(side, kind, j / rows, i / around);
-        }
-        for (let j = 0; j < rows; j++) for (let i = 0; i < around; i++) {
-          const a = from + j * (around + 1) + i;
-          index.push(a, a + 1, a + around + 2, a, a + around + 2, a + around + 1);
-        }
+    const position = [], side = [], index = [];
+    for (const s of [1, -1]) {
+      const from = side.length;
+      const [rows, around] = [28, 40];
+      for (let j = 0; j <= rows; j++) for (let i = 0; i <= around; i++) {
+        const e = (j / rows) * Math.PI * 0.62;
+        const a = (i / around) * Math.PI * 2;
+        position.push(Math.sin(e) * Math.cos(a), Math.sin(e) * Math.sin(a), Math.cos(e));
+        side.push(s);
       }
-      const LASHES = 30;
-      for (let i = 0; i < LASHES; i++) {
-        const out = (i + 0.5) / LASHES; // 1 at the outer corner
-        const from = look.length / 4;
-        // For the shader: how far along the lid, how far along the lash, which side of it
-        for (const [s, t] of [[-1, 0], [1, 0], [-0.8, 0.35], [0.8, 0.35], [-0.5, 0.7], [0.5, 0.7], [0, 1]]) {
-          position.push(out, t, s);
-          look.push(side, 2, t, out);
-        }
-        for (const k of [0, 2]) index.push(from + k, from + k + 1, from + k + 3, from + k, from + k + 3, from + k + 2);
-        index.push(from + 4, from + 5, from + 6);
+      for (let j = 0; j < rows; j++) for (let i = 0; i < around; i++) {
+        const a = from + j * (around + 1) + i;
+        index.push(a, a + 1, a + around + 2, a, a + around + 2, a + around + 1);
       }
     }
-    return shape({ attributes: { position: [3, position], look: [4, look] }, index });
+    return shape({ attributes: { position: [3, position], side: [1, side] }, index });
   })();
+  const lashMaterial = surface(/* glsl */ `
+    in vec3 position, blink, way, wayShut;
+    centroid out vec3 vPlace;
+    void main() {
+      vec3 h = position + blink * uBlink + mix(way, wayShut, uBlink);
+      vec3 middle = vec3(sign(h.x) * EYE.x, EYE.yz);
+      vec3 from = h - middle;
+      h = middle + from * max(1.0, EYE_SIZE * 1.04 / length(from));
+      vPlace = (uBones[${INDEX.head}] * vec4(HEAD + h * HEAD_SIZE, 1.0)).xyz;
+      gl_Position = projectionMatrix * viewMatrix * vec4(vPlace, 1.0);
+    }`, /* glsl */ `
+    centroid in vec3 vPlace;
+    out vec4 outColor;
+    void main() { outColor = vec4(misty(vec3(0.014, 0.008, 0.012), vPlace), 1.0); }`);
   const eyeMaterial = surface(/* glsl */ `
     in vec3 position;
-    in vec4 look;
+    in float side;
     uniform vec2 uGaze;
     centroid out vec3 vPlace, vNormal, vLocal;
-    centroid out vec4 vLook;
     void main() {
-      vec3 p = position, n = position;
-      vec3 middle = HEAD + vec3(${f(EYE.at[0])} * look.x, ${f(EYE.at[1])}, ${f(EYE.at[2])}) * HEAD_SIZE;
-      vec2 turn;
-      if (look.y < 0.5) turn = vec2(-uGaze.y, uGaze.x + look.x * 0.05);
-      else turn = vec2(mix(-0.62 + uGaze.y * -0.35, 0.36, uBlink), 0.0);
-      if (look.y > 1.5) {
-        // Lashes sit along the upper lid and come down with it.
-        float s = mix(-0.128, 0.140, position.x);
-        float open = sqrt(max(0.0, 0.158 * 0.158 - s * s)) - 0.086 + s * 0.20 + 0.004;
-        float shut = 0.142 - sqrt(0.196 * 0.196 - s * s) + s * 0.20;
-        float t = position.y;
-        float long_ = (0.030 + 0.062 * pow(position.x, 1.5)) * (0.85 + 0.15 * sin(position.x * 90.0));
-        vec2 e = vec2(s, mix(open, shut, uBlink));
-        float z = sqrt(max(0.0, 0.0269 - dot(e, e)));
-        vec3 root = vec3(e, z);
-        float up = mix(1.0, -0.25, uBlink);
-        vec3 lash = normalize(vec3(-0.25 + position.x * 1.25, 0.62 * up, 0.85));
-        vec3 q = root + lash * t * long_ + vec3(0.12, 0.55 * up, -0.1) * t * t * long_ + vec3(position.z * 0.0030, 0.0, 0.0);
-        q.x *= look.x;
-        vPlace = (uBones[${INDEX.head}] * vec4(middle + q * HEAD_SIZE, 1.0)).xyz;
-        vNormal = vec3(0, 0, 1);
-        vLocal = position;
-        vLook = look;
-        gl_Position = projectionMatrix * viewMatrix * vec4(vPlace, 1.0);
-        return;
-      }
-      float a = turn.x, b = turn.y;
+      vec3 middle = HEAD + vec3(EYE.x * side, EYE.yz) * HEAD_SIZE;
+      float a = -uGaze.y, b = uGaze.x + side * 0.03;
       mat3 pitch = mat3(1, 0, 0, 0, cos(a), sin(a), 0, -sin(a), cos(a));
       mat3 yaw = mat3(cos(b), 0, -sin(b), 0, 1, 0, sin(b), 0, cos(b));
-      float size = look.y < 0.5 ? 1.0 - 0.0 : 1.028;
       // The clear bulge in front of the iris
-      if (look.y < 0.5) size += 0.035 * smoothstep(0.86, 1.0, position.z);
+      float size = 1.0 + 0.025 * smoothstep(0.86, 1.0, position.z);
       mat3 m = mat3(uBones[${INDEX.head}]);
-      vec3 q = yaw * pitch * p;
-      vPlace = (uBones[${INDEX.head}] * vec4(middle + q * ${f(EYE.radius * HEAD.size)} * size, 1.0)).xyz;
-      vNormal = m * (yaw * pitch * n);
+      vPlace = (uBones[${INDEX.head}] * vec4(middle + yaw * pitch * position * EYE_SIZE * HEAD_SIZE * size, 1.0)).xyz;
+      vNormal = m * (yaw * pitch * position);
       vLocal = position;
-      vLook = look;
       gl_Position = projectionMatrix * viewMatrix * vec4(vPlace, 1.0);
-    }`, /* glsl */ `${skinPaint}${skinLight}
+    }`, /* glsl */ `
     centroid in vec3 vPlace, vNormal, vLocal;
-    centroid in vec4 vLook;
-    uniform float uBlink;
-    uniform vec2 uGaze;
     out vec4 outColor;
     void main() {
       vec3 v = normalize(cameraPosition - vPlace), n = normalize(vNormal);
-      if (vLook.y > 1.5) { outColor = vec4(misty(vec3(0.010, 0.006, 0.010) + MOONSHINE * 0.02, vPlace), 1.0); return; }
-      if (vLook.y > 0.5) {
-        float edge = smoothstep(0.13, 0.02, vLook.z);
-        vec3 c = mix(mix(SKIN, vec3(0.50, 0.21, 0.20), 0.5), vec3(0.015, 0.008, 0.012), edge);
-        outColor = vec4(misty(flesh(vPlace, n, v, c, 0.85, 1.6), vPlace), 1.0);
-        return;
-      }
       float r = length(vLocal.xy);
       float turn = atan(vLocal.y, vLocal.x);
-      const float IRIS = 0.585;
+      const float IRIS = 0.56;
       vec3 white = vec3(0.70, 0.68, 0.68) * (0.75 + 0.25 * smoothstep(0.9, 0.5, r));
       float s = r / IRIS;
       float fibre = noise(vec2(turn * 13.0, s * 2.5)) * 0.6 + noise(vec2(turn * 31.0, s * 5.0)) * 0.4;
@@ -428,7 +368,7 @@ export async function createFairy(renderer) {
       vec3 c = mix(vec3(0.20, 0.080, 0.028), vec3(0.56, 0.285, 0.105), smoothstep(0.0, 0.8, s) * 0.75 + (vLook.z - 0.5) * 0.30);
       c = mix(c, vec3(0.88, 0.62, 0.34), smoothstep(0.55, 1.0, s) * 0.7);
       c *= 0.60 + strand * 0.8;
-      float open = mix(0.28, 1.0, smoothstep(0.0, 0.6, vLook.w * 0.7 + s * 0.6)) * (0.62 + 0.38 * (1.0 - vLook.y * vLook.y));
+      float open = mix(0.46, 1.0, smoothstep(0.0, 0.6, vLook.w * 0.7 + s * 0.6)) * (0.62 + 0.38 * (1.0 - vLook.y * vLook.y));
       vec3 light = lit(vPlace, n, v, c, 0.45, 8.0, 0.0, open);
       // Hair shines in bands across the strands.
       vec3 bent = normalize(t + n * (strand - 0.5) * 0.35);
@@ -531,6 +471,7 @@ export async function createFairy(renderer) {
       vAt = look.xy;
       gl_Position = projectionMatrix * viewMatrix * vec4(vPlace, 1.0);
     }`, /* glsl */ `
+    ${tints}
     uniform sampler2D uVeins;
     centroid in vec3 vPlace, vNormal;
     in vec2 vUv, vAt;
@@ -544,7 +485,7 @@ export async function createFairy(renderer) {
       // Thin film: the colour depends on thickness and on the angle you see it from.
       float thick = 0.55 + noise(vAt * vec2(5.0, 7.0)) * 0.55 + vAt.x * 0.55 + tex.b * 0.35;
       vec3 film = 0.5 + 0.5 * cos(6.2831853 * (thick * (0.55 + 0.75 * c) * vec3(1.0, 1.22, 1.48) + vec3(0.05, 0.12, 0.02)));
-      film = mix(film, vec3(0.80, 0.88, 1.0), 0.52); // pale, like pearl
+      film = mix(film, vec3(0.80, 0.88, 1.0), 0.36); // pale, like pearl
       vec3 light = ABOVE * 1.6 + vec3(0.10) + glowAt(vPlace) * 0.10;
       light += MOONSHINE * (0.25 + 1.5 * pow(max(dot(-v, uMoonDir), 0.0), 3.0));
       vec3 glint = MOONSHINE * gloss(n, v, uMoonDir, 40.0) * 0.5;
@@ -563,6 +504,9 @@ export async function createFairy(renderer) {
       vec3 cord = mix(vec3(0.92, 0.90, 0.95), film, 0.35) * light * 0.95;
       color = mix(color, cord, vein * 0.8);
       a = mix(a, 0.80, vein * 0.8);
+      // Light runs out along the veins in the colours of the moment.
+      float run = pow(0.5 + 0.5 * sin(vAt.x * 8.0 + noise(vAt * 4.0) * 3.0 - uTime * 2.4), 5.0);
+      color += tintAt(vAt.x * 0.5 - uTime * 0.06) * run * (vein * 0.75 + 0.05) * (0.45 + 0.8 * uSurge);
       // Dust along the rims that glitters
       float speck = step(0.985, hash(floor(vUv * 420.0)));
       color += film * speck * rim * pow(0.5 + 0.5 * sin(uTime * 5.0 + hash(floor(vUv * 420.0) + 5.0) * 40.0 + c * 30.0), 8.0) * 2.4;
@@ -571,8 +515,8 @@ export async function createFairy(renderer) {
 
   const solid = new Group();
   solid.add(
-    drawn(pieces[0], bodyMaterial), drawn(pieces[1], headMaterial), drawn(pieces[2], handMaterial), drawn(pieces[3], handMaterial),
-    drawn(eyes, eyeMaterial), drawn(shape(combHair()), hairMaterial), drawn(shape(sew()), clothMaterial),
+    drawn(pieces[0], bodyMaterial), drawn(head.geometry, headMaterial), drawn(pieces[1], handMaterial), drawn(pieces[2], handMaterial),
+    drawn(eyes, eyeMaterial), drawn(shape(combHair(head.skull)), hairMaterial), drawn(shape(sew(head.skull)), clothMaterial), drawn(shape(lashes(head.lids)), lashMaterial),
   );
   return { rig, uniforms, solid, wings: drawn(shape(wingShape()), wingMaterial) };
 }

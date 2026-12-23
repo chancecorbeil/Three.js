@@ -8,7 +8,7 @@ import {
 import { FullscreenPass } from '../../shared/fullscreen.js';
 import { common } from './night-glsl.js';
 
-const GLOW_SIZE = 192;
+const GLOW_SIZE = 320;
 const BLOOMS = 6;
 const target = (options) => new WebGLRenderTarget(4, 4, { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false, ...options });
 

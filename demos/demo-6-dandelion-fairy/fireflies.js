@@ -4,9 +4,14 @@ import { DynamicDrawUsage, GLSL3, Group, InstancedInterleavedBuffer, Mesh, RawSh
 import { randomizer } from '../../shared/random.js';
 import { haloMaterial, live, poolMaterial, square } from './dandelions.js';
 import { common, night } from './night-glsl.js';
+import { pulseAt } from './patterns.js';
 
 export const MOST = 260;
 const { sin, cos, max, min } = Math;
+const smoothly = (t) => {
+  t = min(1, max(0, t));
+  return t * t * (3 - 2 * t);
+};
 
 /** Body, and wing cases held open. The wings beat too fast to see. The last number says which part. */
 function insect() {
@@ -65,7 +70,9 @@ export class Fireflies {
       in vec4 one, two, three;
       out vec3 vPlace, vNormal, vLocal;
       out vec2 vPart;
+      out vec3 vColor;
       void main() {
+        vColor = three.rgb;
         vec3 fore = normalize(two.xyz);
         vec3 side = normalize(cross(vec3(0, 1, 0), fore));
         mat3 turn = mat3(side, cross(fore, side), fore);
@@ -81,6 +88,7 @@ export class Fireflies {
       }`, /* glsl */ `
       in vec3 vPlace, vNormal, vLocal;
       in vec2 vPart;
+      in vec3 vColor;
       out vec4 outColor;
       void main() {
         vec3 v = normalize(cameraPosition - vPlace), n = normalize(vNormal);
@@ -90,7 +98,7 @@ export class Fireflies {
         c = lit(vPlace, n, v, c, 0.4, 40.0, 0.6, 0.9);
         if (part > 1.5 && part < 2.5) {
           float bands = 0.65 + 0.35 * smoothstep(0.1, 0.35, abs(fract(vLocal.z * 5.5) - 0.5));
-          c += vec3(0.95, 1.0, 0.18) * vPart.y * 2.6 * bands * smoothstep(0.12, -0.25, vLocal.z);
+          c += (vColor + 0.08) * vPart.y * 2.6 * bands * smoothstep(0.12, -0.25, vLocal.z);
         }
         outColor = vec4(misty(c, vPlace), 1.0);
       }`);
@@ -110,6 +118,8 @@ export class Fireflies {
     this.t += step;
     const { data } = this;
     const close = [];
+    const tints = common.uTints.value;
+    const together = Math.max(common.uSurge.value, smoothly(sin(this.t * 0.21) * 2)) * 0.85;
     this.flies.forEach((fly, i) => {
       const o = i * 12;
       const { home, phase, roam, pace } = fly;
@@ -129,9 +139,16 @@ export class Fireflies {
       p[2] += dz * shy;
       const beat = ((this.t + fly.start) % fly.beat) / 1.25;
       const blink = (s) => (s < 0 || s > 1 ? 0 : min(1, s * 6) * (1 - s) ** 1.3 * 1.35);
-      const glow = i < this.shown ? 0.07 + blink(beat) + (fly.twice ? blink(beat - 0.75) * 0.8 : 0) : 0;
-      const green = fly.green;
-      data.set([p[0], p[1], p[2], glow, q[0] - p[0] + 1e-4, (q[1] - p[1]) * 0.5, q[2] - p[2], 1, 0.62 + 0.38 * green, 0.92 - 0.2 * green, 0.10, i < this.shown ? 0.8 + 0.4 * green : 0], o);
+      const alone = blink(beat) + (fly.twice ? blink(beat - 0.75) * 0.8 : 0);
+      // Most of the time each keeps its own beat; then waves of light run through them all.
+      const glow = i < this.shown ? 0.09 + alone * (1 - together) + pulseAt(p[0], p[2], this.t) * 1.25 * together : 0;
+      // Some stay the gold and green they are; the rest take on the colours of the moment.
+      const own = fly.green;
+      const dye = smoothly((own - 0.22) * 5);
+      const [one, two] = [tints[i % 5], tints[(i + 1) % 5]];
+      const slow = 0.5 + 0.5 * sin(this.t * 0.4 + phase[0]);
+      const color = ['x', 'y', 'z'].map((c, k) => [0.62 + 0.38 * own, 0.92 - 0.2 * own, 0.10][k] * (1 - dye) + (one[c] * (1 - slow) + two[c] * slow + 0.05) * 1.1 * dye);
+      data.set([p[0], p[1], p[2], glow, q[0] - p[0] + 1e-4, (q[1] - p[1]) * 0.5, q[2] - p[2], 1, ...color, i < this.shown ? 0.8 + 0.4 * own : 0], o);
       if (d < 2.6 && i < this.shown) close.push([d / (glow + 0.1), o]);
     });
     this.buffer.needsUpdate = true;

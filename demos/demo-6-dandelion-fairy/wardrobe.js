@@ -3,8 +3,7 @@
 
 import { randomizer } from '../../shared/random.js';
 import { INDEX } from './rig.js';
-import { headToWorld, JOINT } from './skeleton.js';
-import { head } from './sculpt/shape.js';
+import { headToWorld, JOINT, SKULL } from './skeleton.js';
 
 const { cos, sin, PI, hypot } = Math;
 const unit = (v) => {
@@ -16,7 +15,7 @@ const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 
 export const [PETAL, LEAF, CORD, DAISY, HEART] = [0, 1, 2, 3, 4];
 
-export function sew() {
+export function sew(skull) {
   const random = randomizer(31);
   const out = { position: [3, []], normal: [3, []], look: [4, []], tint: [4, []], bone: [4, []], weight: [4, []] };
   const index = [];
@@ -133,35 +132,33 @@ export function sew() {
     }
   }
 
-  // Crown: march out from the middle of the head to find where hair will be.
+  // Crown: just outside the hair
   const rest = (a, up) => {
     const d = unit([cos(a), up, sin(a)]);
-    let t = 0.2;
-    while (t < 0.8 && head(...headToWorld([d[0] * t, 0.66 + d[1] * t, -0.05 + d[2] * t]), false) < 0) t += 0.005;
-    t += 0.07;
-    return { at: headToWorld([d[0] * t, 0.66 + d[1] * t, -0.05 + d[2] * t]), d };
+    const out_ = -skull(SKULL.map((v, c) => v + d[c] * 1e-3)) + 0.085;
+    return { at: headToWorld(SKULL.map((v, c) => v + d[c] * out_)), d };
   };
   const height = (a) => 0.36 + 0.12 * sin(a);
-  cord('head', ring(70, (a) => rest(a, height(a)).at), 0.0015, [0.20, 0.24, 0.14], 11);
+  cord('head', ring(70, (a) => rest(a, height(a)).at), 0.0011, [0.20, 0.24, 0.14], 11);
   ring(30, (a, i) => {
     const { at, d } = rest(a, height(a));
     const run = [-sin(a), 0, cos(a)];
-    blade({ bone: 'head', at, way: run.map((v, c) => v * 0.8 + d[c] * 0.5 + (c === 1 ? (i % 2 ? 0.7 : -0.35) : 0)), face: d, long: 0.018 + random() * 0.008, wide: 0.0040, curl: -0.5, kind: LEAF, color: i % 3 ? SAGE : MINT, sway: 0.05 });
+    blade({ bone: 'head', at, way: run.map((v, c) => v * 0.8 + d[c] * 0.5 + (c === 1 ? (i % 2 ? 0.7 : -0.35) : 0)), face: d, long: 0.012 + random() * 0.006, wide: 0.0028, curl: -0.5, kind: LEAF, color: i % 3 ? SAGE : MINT, sway: 0.05 });
   });
   for (const [a, size] of [[0.2, 0.7], [0.62, 0.9], [0.98, 0.65], [1.3, 1.0], [1.66, 0.7], [2.0, 0.95], [2.36, 0.65], [2.75, 0.9], [3.3, 0.7], [3.9, 0.85], [4.5, 0.7], [5.1, 0.9], [5.7, 0.7]]) {
     const { at, d } = rest(a, height(a) + 0.02);
     const u = unit(cross(d, [0, 1, 0]));
     const w = cross(u, d);
-    const middle = at.map((v, c) => v + d[c] * 0.004);
+    const middle = at.map((v, c) => v + d[c] * 0.003);
     ring(13, (b) => {
       const o = u.map((v, c) => v * cos(b) + w[c] * sin(b));
-      blade({ bone: 'head', at: middle.map((v, c) => v + o[c] * 0.002 * size), way: o.map((v, c) => v + d[c] * 0.28), face: d, long: 0.0165 * size, wide: 0.0032 * size, curl: -0.5, kind: DAISY, color: [0.92, 0.90, 0.95] });
+      blade({ bone: 'head', at: middle.map((v, c) => v + o[c] * 0.002 * size), way: o.map((v, c) => v + d[c] * 0.28), face: d, long: 0.0108 * size, wide: 0.0021 * size, curl: -0.5, kind: DAISY, color: [0.92, 0.90, 0.95] });
     });
     const from = count();
     for (let j = 0; j <= 4; j++) for (let i = 0; i < 8; i++) {
       const [e, b] = [(j / 4) * PI * 0.5, (i / 8) * PI * 2];
       const n = d.map((v, c) => v * cos(e) + (u[c] * cos(b) + w[c] * sin(b)) * sin(e));
-      put(middle.map((v, c) => v + n[c] * 0.0048 * size), n, [i, j, HEART, 0], [1.0, 0.55, 0.04, 0], 'head');
+      put(middle.map((v, c) => v + n[c] * 0.0032 * size), n, [i, j, HEART, 0], [1.0, 0.55, 0.04, 0], 'head');
     }
     for (let j = 0; j < 4; j++) for (let i = 0; i < 8; i++) {
       const [p, q, r, s] = [j * 8 + i, j * 8 + ((i + 1) % 8), (j + 1) * 8 + i, (j + 1) * 8 + ((i + 1) % 8)].map((v) => v + from);

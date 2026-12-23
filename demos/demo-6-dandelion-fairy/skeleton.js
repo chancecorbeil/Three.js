@@ -27,7 +27,8 @@ export const BONES = [
 
 export const JOINT = Object.fromEntries(BONES.map(([name, , at]) => [name, at]));
 
-/** The head is sculpted in its own units: chin at y = 0, crown at y = 1. */
-export const HEAD = { at: [0, 0.815, 0.004], size: 0.182 };
+/** The head has its own units: chin at y = 0, crown at y = 1, middle of the neck at z = 0. */
+export const HEAD = { at: [0, 0.822, -0.0065], size: 0.138 };
+export const SKULL = [0, 0.58, 0.07]; // the middle of it
 export const headToWorld = ([x, y, z]) => [HEAD.at[0] + x * HEAD.size, HEAD.at[1] + y * HEAD.size, HEAD.at[2] + z * HEAD.size];
-export const EYE = { at: [0.16, 0.435, 0.195], radius: 0.15 }; // the left one, in head units
+export const EYE = { at: [0.1351, 0.4846, 0.3463], radius: 0.073 }; // the left one, in head units; sculpt/face.js prints them

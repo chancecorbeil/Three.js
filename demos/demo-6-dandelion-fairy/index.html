@@ -4,15 +4,16 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Dandelion fairy</title>
-    <meta name="description" content="A fairy picks a giant blowball by moonlight and blows. Every seed lights up as a gem and flies away." />
+    <meta name="description" content="A fairy blows a giant dandelion clock under northern lights. The seeds light up as gems and fly into spirals, hearts and butterflies." />
     <meta name="date" content="2026-12-23" />
     <link rel="stylesheet" href="./style.css" />
   </head>
   <body>
-    <canvas id="view" tabindex="0" aria-label="A fairy in a moonlit meadow with fireflies. They pick a big dandelion blowball and blow its seeds, which light up like gems and fly away. Drag or use the arrow keys to look around, scroll or use plus and minus to zoom, click a big blowball to send the fairy there, or press Enter for the next one."></canvas>
+    <canvas id="view" tabindex="0" aria-label="A fairy in a moonlit meadow with fireflies. She picks a big dandelion blowball and blows its seeds, which light up like gems and fly into patterns under an aurora. Drag or use the arrow keys to look around, scroll or use plus and minus to zoom, click a big blowball to send the fairy there, or press Enter for the next one."></canvas>
     <p id="message" role="status">Waking the fireflies</p>
     <form id="controls" aria-label="Meadow" hidden>
-      <fieldset id="gems"><legend>Gems</legend></fieldset>
+      <fieldset id="gems"><legend>Colours</legend></fieldset>
+      <label class="pick">Pattern <select id="shapes"><option value="-1">Surprise</option></select></label>
       <label class="slide">Fireflies <input id="fireflies" type="range" min="0" max="260" step="1" value="130" /></label>
       <label class="slide">Wind <input id="wind" type="range" min="0" max="1.4" step="0.02" value="0.45" /></label>
       <label class="tick"><input id="slow" type="checkbox" /> Slow motion</label>

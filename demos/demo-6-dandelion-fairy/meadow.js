@@ -108,6 +108,8 @@ function growGrass(random) {
       vec3 c = lit(p, n, toEye, color, 0.5, 26.0, 0.30, open);
       // Moonlight shining through from behind
       c += tip * vec3(0.55, 0.85, 0.75) * pow(max(dot(-toEye, uMoonDir), 0.0), 3.0) * t * open * 1.3;
+      // Dewy tips throw coloured light back as it is, not greened.
+      c += glowAt(p) * (0.02 + 0.11 * t * t) * open * (0.5 + look.w);
       // A drop of dew at some tips
       c += vec3(0.8, 0.95, 1.2) * smoothstep(0.9, 1.0, t) * step(0.95, look.y) * pow(0.5 + 0.5 * sin(look.x * 40.0 + dot(toEye, vec3(60.0, 40.0, 50.0))), 6.0) * 0.35;
       vColor = c;
@@ -266,6 +268,7 @@ function growFlowers(random, plants) {
     in vec4 root, look;
     out vec3 vPlace, vNormal;
     out vec3 vAt;
+    flat out float vKind;
     void main() {
       vec3 a, b, c, up;
       plantAt(root, a, b, c);
@@ -283,17 +286,23 @@ function growFlowers(random, plants) {
       vNormal = n;
       vPlace = p;
       vAt = vec3(position, look.w);
+      vKind = root.w;
       gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
     }`, /* glsl */ `
     in vec3 vPlace, vNormal, vAt;
+    flat in float vKind;
     out vec4 outColor;
     void main() {
       if (vAt.y > 0.955 + 0.045 * abs(sin(vAt.x * 7.0))) discard;
       vec3 v = normalize(cameraPosition - vPlace);
       vec3 n = normalize(vNormal);
       if (dot(n, v) < 0.0) n = -n;
-      vec3 c = mix(vec3(0.62, 0.24, 0.01), vec3(0.95, 0.62, 0.05), vAt.y) * (0.8 + 0.3 * vAt.z) * (0.86 + 0.14 * cos(vAt.x * 12.0));
-      outColor = vec4(misty(lit(vPlace, n, v, c, 0.7, 20.0, 0.15, 0.3 + 0.7 * vAt.y), vPlace), 1.0);
+      // Gold, rose, blue, violet and white ones, some with a faint light of their own
+      float k = vKind * 5.0;
+      vec3 deep = k < 1.6 ? vec3(0.62, 0.24, 0.01) : k < 2.5 ? vec3(0.55, 0.04, 0.16) : k < 3.4 ? vec3(0.05, 0.12, 0.60) : k < 4.3 ? vec3(0.26, 0.05, 0.55) : vec3(0.55, 0.35, 0.40);
+      vec3 pale = k < 1.6 ? vec3(0.95, 0.62, 0.05) : k < 2.5 ? vec3(0.98, 0.32, 0.50) : k < 3.4 ? vec3(0.25, 0.60, 1.00) : k < 4.3 ? vec3(0.68, 0.36, 1.00) : vec3(0.95, 0.90, 0.95);
+      vec3 c = mix(deep, pale, vAt.y) * (0.8 + 0.3 * vAt.z) * (0.86 + 0.14 * cos(vAt.x * 12.0));
+      outColor = vec4(misty(lit(vPlace, n, v, c, 0.7, 20.0, 0.15, 0.3 + 0.7 * vAt.y) + c * (0.10 + 0.22 * (1.0 - vAt.y)) * step(1.6, k), vPlace), 1.0);
     }`, { side: 2 });
   const mesh = new Mesh(copies(strip(4, 2), { root: [4, root], look: [4, look] }, root.length / 4), material);
   mesh.frustumCulled = false;
