@@ -7,6 +7,8 @@
 //   w  the size of one pixel there, to keep far edges from flickering
 //   h  returned: how raised the wall is, 0 to 1
 
+import { gemsGLSL } from './gems-glsl.js';
+
 const helpers = /* glsl */ `
 uniform sampler2D uPalette;
 uniform vec3 uDarkest[PALETTES], uLightest[PALETTES];
@@ -109,30 +111,6 @@ const list = [
       h = 0.25 + 0.5 * d + 0.12 * barb * smoothstep(0.42, 0.5, e) + 0.18 * smoothstep(0.42, 0.10, e);
       break;
     }`],
-  ['Lace', /* glsl */ `
-    float t = uAlive * 0.22, W = length(w), scale = 1.0, trap = 9.0, ring = 9.0;
-    vec2 z = p;
-    float s = 1.18 + 0.17 * sin(t * 2.6 - p.y * 0.8) + 0.03 * sin(t * 7.0 + p.y * 2.0); // the cells swell in turn
-    for (int i = 0; i < 7; i++) {
-      z = -1.0 + 2.0 * fract(0.5 * z + 0.5);
-      float r2 = dot(z, z), k = s / r2;
-      z *= k;
-      scale *= k;
-      trap = min(trap, r2);
-      ring = min(ring, abs(r2 - 0.55) + 0.12 * float(i));
-    }
-    float d = 0.25 * abs(z.y) / scale;
-    float fine = clamp(1.3 - W * scale * 0.16, 0.0, 1.0);
-    float tone = 0.11 * log2(scale) + 0.5 * sqrt(trap) - t * 0.32;
-    vec3 col = pal(mix(0.15 * p.y, tone, 0.35 + 0.65 * fine));
-    col *= mix(0.7, 0.30 + 0.62 * smoothstep(0.0, 0.05, d), fine);
-    // Rings of light spread through every cell.
-    col *= 1.0 + 0.30 * fine * smoothstep(0.55, 1.0, sin(sqrt(trap) * 9.0 - t * 9.0));
-    col = mix(col, DARK, 0.75 * fine * smoothstep(0.10, 0.0, trap));
-    // Sparks travel along the threads.
-    float spark = pow(0.5 + 0.5 * sin(p.y * 5.0 + 2.0 * sin(p.x * PI) - t * 16.0), 6.0);
-    col = mix(col, LIGHT * (1.0 + 0.5 * spark), line(d, 0.0045 + 0.008 * spark, W * 0.6) * mix(0.4, 1.0, fine));
-    h = 0.5 + 0.4 * fine * (smoothstep(0.03, 0.0, d) - 0.6 * smoothstep(0.0, 0.10, d));`],
   ['Bulges', /* glsl */ `
     float t = uAlive * 0.45;
     vec2 id = floor((p + 1.0) / 2.0), q = p - id * 2.0;
@@ -253,33 +231,41 @@ const list = [
     vec2 id;
     float t = uAlive * 0.3;
     vec2 c = honeycomb(p * 2.0, 4.0, id);
-    float k = hash(id), rise = 0.5 + 0.5 * sin(t * 3.4 - id.y * 1.3 + k * 2.2); // each stone lifts and lights up in turn
-    c *= 1.10 - 0.12 * rise;
-    float W = length(w) * 1.6, hex = hexagon(c), r = length(c);
-    float a = atan(c.y, c.x), six = floor(a / (PI / 3.0) + 0.5) * PI / 3.0;
-    float twelve = (floor(a / (PI / 6.0)) + 0.5) * PI / 6.0;
-    float light = t * 3.2 + id.y * 0.87 + id.x * PI * 0.5 + k * 1.5;
-    float girdle = 0.55 + 0.45 * cos(six - light), crown = 0.55 + 0.45 * cos(twelve * 2.0 + light * 1.3);
-    float inner = star(turned(t * 1.3 * (mod(id.x, 2.0) < 0.5 ? 1.0 : -1.0)) * c, 6.0, 0.86, 0.80);
-    float facet = mix(girdle, crown, inside(inner, W));
-    vec3 stone = pal(0.095 * id.y + 0.07 * sin(id.x * PI * 0.5) + t * 0.16 + 0.05 * k) * (0.72 + 0.55 * rise * rise);
-    vec3 col = stone * (0.28 + 1.05 * facet);
-    float table = hexagon(c.yx) - 0.44;
-    float tone = 0.65 + 0.35 * sin(light * 0.9 + c.x * 2.0 + c.y * 3.0);
-    col = mix(col, stone * tone + LIGHT * 0.30 * pow(tone, 6.0), inside(table, W));
-    col = mix(col, LIGHT, 0.5 * line(table, 0.012, W) + 0.35 * line(inner, 0.010, W));
-    col += LIGHT * 0.35 * pow(facet, 10.0) * (1.0 - inside(table, W));
-    float gap = hex - 0.93;
-    col = mix(col, DARK, smoothstep(-W, W, gap));
-    col = mix(col, LIGHT, 0.7 * line(gap + 0.01, 0.012, W));
-    h = mix((0.95 - 0.55 * smoothstep(0.44, 0.93, hex)) * (0.45 + 0.55 * rise), 0.05, smoothstep(-W, W, gap));`],
+    float k = hash(id), rise = gemRise(id, t);
+    float W = length(w) * 1.6, r = length(c), a = atan(c.y, c.x), hex = hexagon(c), kite = hexagon(c.yx);
+    // This is how the stones look from far off. Near ones are drawn by gems-glsl.js.
+    // Flat planes: a table on top, and two rings of six facets round it.
+    float ring = 1.72 - 1.62 * hex, crown = 1.60 - 1.36 * kite, z = min(1.0, min(ring, crown));
+    float onRing = smoothstep(-W, W, crown - ring), onTable = smoothstep(-W, W, min(ring, crown) - 1.0);
+    float light = t * 3.0 + id.y * 0.87 + id.x * PI * 0.5 + k * 1.5;
+    float side = mix((floor(a / (PI / 3.0)) + 0.5) * PI / 3.0, floor(a / (PI / 3.0) + 0.5) * PI / 3.0, step(0.5, onRing));
+    float facet = 0.5 + 0.5 * cos(side - light);
+    // Seen through the table, the facets underneath turn the light into a star.
+    float star_ = 0.5 + 0.5 * cos(a * 6.0 + sin(light) * 1.5), under = 0.5 + 0.5 * cos(a * 3.0 - light * 0.7 + r * 9.0);
+    vec3 stone = gemStone(id, t);
+    float glow = 0.35 + 1.0 * rise * rise;
+    vec3 col = stone * (0.22 + 0.75 * facet * facet + 0.45 * glow * (1.0 - 0.5 * r));
+    vec3 inner = stone * (0.30 + 0.55 * star_ * under + 0.35 * under) + stone * glow * 1.5 * exp(-r * r * 7.0);
+    inner += LIGHT * 0.55 * glow * exp(-r * r * 60.0);
+    col = mix(col, inner, onTable);
+    // Fine bright edges where two planes meet.
+    float edges = min(min(abs(ring - crown) * 0.45 + 9.0 * onTable, abs(min(ring, crown) - 1.0) * 0.6), 9.0);
+    col = mix(col, stone * 0.6 + LIGHT * 0.6, 0.25 * line(edges, 0.012, W));
+    // Its light spills into the setting.
+    float gap = hex - 0.90, out_ = smoothstep(-W, W, gap);
+    col = mix(col, DARK * 0.6 + stone * glow * 0.55 * exp(-max(gap, 0.0) * 16.0), out_);
+    h = mix((0.30 + 0.70 * rise) * z, 0.0, out_);`],
 ];
 
 export const PATTERNS = list.map(([name]) => name);
+export const GEMS = PATTERNS.indexOf('Gems');
+
+export const patternHelpers = (palettes) => `#define PALETTES ${palettes}\n${helpers}`;
 
 export const patternsGLSL = (palettes) => /* glsl */ `
-#define PALETTES ${palettes}
-${helpers}
+${patternHelpers(palettes)}
+#define PLAIN
+${gemsGLSL}
 ${list.map(([, code], i) => `vec3 pattern${i}(vec2 p, vec2 w, out float h) {${code}\n    return col;\n}`).join('\n')}
 vec3 pattern(int kind, int set, vec2 p, vec2 w, out float h) {
   gSet = set;

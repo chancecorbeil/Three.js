@@ -22,7 +22,7 @@ function start() {
   const journey = new Journey();
   const camera = new PerspectiveCamera(70, 1, 0.05, 200);
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const state = { s: 40, time: 0, alive: 0, lively: 1, drift: 0, spin: 0, pace: 3, yaw: 0, pitch: 0, zoom: 1, idle: 9, bank: 0, melting: 1, falling: 3, turns: 1, bend: 1, fold: false };
+  const state = { s: 40, time: 0, alive: 0, lively: 1, drift: 0, spin: 0, pace: 3, yaw: 0, pitch: 0, zoom: 1, idle: 9, bank: 0, melting: 1, falling: 3, turns: 1, bend: 1 };
   const ripples = uniforms.uRipples.value;
   let latest = 0;
 
@@ -143,8 +143,6 @@ function start() {
     uniforms.uMiddle.value.copy(spot(4.5).place);
     uniforms.uLamps.value.setFromMatrix4(camera.matrixWorld);
     uniforms.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / canvas.height;
-    picture.last.mesh.material.uniforms.uFold.value = state.fold ? 1 : 0;
-    picture.last.mesh.material.uniforms.uTurn.value = state.time * 0.06;
     picture.render(camera);
   };
 
@@ -195,9 +193,6 @@ function bindPanel(state, journey, ice, uniforms) {
   slide('lively', (value) => (state.lively = value));
   slide('turns', (value) => (state.turns = value));
   slide('mirrors', (value) => (uniforms.uMirrors.value = value));
-  const fold = document.querySelector('#fold');
-  fold.addEventListener('change', () => (state.fold = fold.checked));
-  state.fold = fold.checked;
   document.querySelector('#controls').addEventListener('submit', (e) => e.preventDefault());
 }
 
