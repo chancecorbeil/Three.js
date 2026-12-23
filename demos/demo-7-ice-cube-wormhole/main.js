@@ -1,7 +1,7 @@
 import { PerspectiveCamera, Raycaster, Vector2, Vector3, WebGLRenderer } from 'three';
 import { AdaptiveResolution } from '../../shared/resolution.js';
 import { Journey } from './journey.js';
-import { darkest, lightest, PALETTES } from './palettes.js';
+import { deepest, lightest, PALETTES } from './palettes.js';
 import { Path, RADIUS } from './path.js';
 import { PATTERNS } from './patterns.js';
 import { WormholeRenderer } from './render.js';
@@ -22,7 +22,7 @@ function start() {
   const journey = new Journey();
   const camera = new PerspectiveCamera(70, 1, 0.05, 200);
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
-  const state = { s: 40, time: 0, drift: 0, spin: 0, pace: 3, yaw: 0, pitch: 0, zoom: 1, idle: 9, bank: 0, melting: 1, falling: 3, turns: 1, bend: 1, fold: false };
+  const state = { s: 40, time: 0, alive: 0, lively: 1, drift: 0, spin: 0, pace: 3, yaw: 0, pitch: 0, zoom: 1, idle: 9, bank: 0, melting: 1, falling: 3, turns: 1, bend: 1, fold: false };
   const ripples = uniforms.uRipples.value;
   let latest = 0;
 
@@ -37,7 +37,7 @@ function start() {
   // Drops land all the time, so only let a splash replace a ring that has faded.
   ice.onSplash = (around, ahead, strength) => {
     const oldest = ripples[(latest + 1) % RIPPLES];
-    if (ahead > 0.5 && (oldest.w === 0 || oldest.z > 1.6)) ripple(around, ahead, strength * 0.8);
+    if (ahead > 0.5 && (oldest.w === 0 || oldest.z > 1.6)) ripple(around, ahead, strength * 0.45);
   };
 
   bindPanel(state, journey, ice, uniforms);
@@ -81,6 +81,7 @@ function start() {
     const still = calm.matches;
     hands.update(step);
     state.time += step * (still ? 0.3 : 1);
+    state.alive += step * state.lively * (still ? 0.25 : 1);
     state.pace += (state.falling * (still ? 0.25 : 1) - state.pace) * Math.min(1, step * 1.5);
     state.bend += (state.turns - state.bend) * Math.min(1, step * 1.2);
     const fallen = state.pace * step;
@@ -99,7 +100,8 @@ function start() {
 
     // Look a little way down the hole, leaning into the bends.
     state.idle += step;
-    if (state.idle > 3) {
+    if (state.idle > 6) {
+      state.yaw = Math.atan2(Math.sin(state.yaw), Math.cos(state.yaw));
       state.yaw *= Math.exp(-step * 1.1);
       state.pitch *= Math.exp(-step * 1.1);
     }
@@ -124,21 +126,20 @@ function start() {
     ice.place(path, camera);
   };
 
-  const glow = new Vector3();
+  uniforms.uGlow.value.copy(lightest[0]);
+  uniforms.uDepths.value.copy(deepest[0]);
   const draw = () => {
-    const { now, next, front } = journey;
     const n = uniforms.uMirrors.value;
     uniforms.uS.value = state.s;
     uniforms.uTime.value = state.time;
+    uniforms.uAlive.value = state.alive;
     uniforms.uSpin.value = state.spin % (Math.PI * 2);
     uniforms.uDrift.value = (state.drift * n) / (RADIUS * Math.PI);
-    uniforms.uFront.value = front;
-    uniforms.uShow.value = [now.pattern, next.pattern, now.colors, next.colors];
-    // The depths take on the colours to come.
-    const t = Math.min(1, Math.max(0, (45 - front) / 40));
-    glow.copy(lightest[now.colors]).lerp(lightest[next.colors], front > -9 ? t : 0);
-    uniforms.uGlow.value.copy(glow);
-    uniforms.uDepths.value.copy(darkest[now.colors]).lerp(darkest[next.colors], front > -9 ? t : 0).multiplyScalar(1.4);
+    journey.write(uniforms.uFronts.value, uniforms.uShow.value);
+    // The depths take on the colours of the walls around the viewer.
+    const settle = (to, from) => to.lerp(from[journey.here.colors], 0.02);
+    settle(uniforms.uGlow.value, lightest);
+    settle(uniforms.uDepths.value, deepest);
     uniforms.uMiddle.value.copy(spot(4.5).place);
     uniforms.uLamps.value.setFromMatrix4(camera.matrixWorld);
     uniforms.uPixel.value = (2 * Math.tan((camera.fov * Math.PI) / 360)) / canvas.height;
@@ -180,8 +181,8 @@ function bindPanel(state, journey, ice, uniforms) {
     select.addEventListener('change', read);
     read();
   };
-  pick('pattern', PATTERNS, (i) => { journey.pattern = i; journey.hurry(); });
-  pick('colors', PALETTES.map(([name]) => name), (i) => { journey.colors = i; journey.hurry(); });
+  pick('pattern', PATTERNS, (i) => { journey.pattern = i; journey.choose(); });
+  pick('colors', PALETTES.map(([name]) => name), (i) => { journey.colors = i; journey.choose(); });
   const slide = (id, act) => {
     const input = document.querySelector(`#${id}`);
     const read = () => act(input.valueAsNumber);
@@ -191,6 +192,7 @@ function bindPanel(state, journey, ice, uniforms) {
   slide('cubes', (value) => (ice.wanted = value));
   slide('melting', (value) => (state.melting = value));
   slide('falling', (value) => (state.falling = value));
+  slide('lively', (value) => (state.lively = value));
   slide('turns', (value) => (state.turns = value));
   slide('mirrors', (value) => (uniforms.uMirrors.value = value));
   const fold = document.querySelector('#fold');
@@ -206,7 +208,7 @@ function bindPointers(state, tap, enter) {
   let moved = 0;
   const look = (dx, dy) => {
     state.idle = 0;
-    state.yaw = Math.min(2.8, Math.max(-2.8, state.yaw + dx));
+    state.yaw += dx; // all the way round
     state.pitch = Math.min(1.2, Math.max(-1.2, state.pitch + dy));
   };
   const zoom = (by) => (state.zoom = Math.min(3.2, Math.max(0.65, state.zoom * by)));

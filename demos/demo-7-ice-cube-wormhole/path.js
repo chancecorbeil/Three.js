@@ -7,8 +7,8 @@ import { DataTexture, FloatType, NearestFilter, RGBAFormat, Vector3 } from 'thre
 
 export const RADIUS = 3;
 const STEP = 0.25;
-const BEHIND = 64; // samples
-const COUNT = 432;
+const BEHIND = 344; // samples
+const COUNT = 696;
 export const FARTHEST = (COUNT - BEHIND - 2) * STEP;
 
 export class Path {

@@ -51,4 +51,9 @@ export function paletteTexture() {
 }
 
 export const darkest = PALETTES.map(([, , dark]) => new Vector3(...toLinear(dark)));
+/** What the farthest walls blend into: deep, but never black. */
+export const deepest = PALETTES.map(([, colors, dark]) => {
+  const all = colors.map(toLinear);
+  return new Vector3(...toLinear(dark).map((x, k) => x * 0.6 + (all.reduce((sum, c) => sum + c[k], 0) / all.length) * 0.4));
+});
 export const lightest = PALETTES.map(([, , , light]) => new Vector3(...toLinear(light)));
