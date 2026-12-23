@@ -1,0 +1,31 @@
+:root { --ink: #1d1a17; --panel: rgb(247 244 238 / 0.9); --chosen: #9c3f12; }
+html, body { height: 100%; margin: 0; overflow: hidden; background: #8f897f; color: var(--ink); font: 14px/1.3 system-ui, sans-serif; }
+canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; outline: none; }
+canvas:active { cursor: grabbing; }
+canvas:focus-visible { outline: 3px solid #fff; outline-offset: -5px; }
+
+#controls {
+  position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); box-sizing: border-box; width: 236px;
+  display: grid; gap: 10px; padding: 12px 14px; border-radius: 8px; background: var(--panel);
+}
+#controls[hidden], #message[hidden] { display: none; }
+fieldset { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; border: 0; min-width: 0; }
+legend { padding: 0 0 4px; }
+.choice { position: relative; }
+.choice input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.choice span { display: block; padding: 5px 9px; border-radius: 5px; background: rgb(29 26 23 / 0.09); }
+.choice:hover span { background: rgb(29 26 23 / 0.17); }
+.choice input:checked + span { background: var(--chosen); color: #fff; }
+.choice input:focus-visible + span { outline: 3px solid var(--ink); outline-offset: 2px; }
+#controls > label { display: grid; grid-template-columns: 48px 1fr; align-items: center; }
+#controls input[type='range'] { width: 100%; height: 26px; margin: 0; accent-color: var(--chosen); }
+#controls input[type='range']:focus-visible { outline: 3px solid var(--ink); }
+
+#message { position: fixed; inset: 0; display: grid; place-items: center; margin: 0; padding: 24px; text-align: center; font-size: 18px; color: #fff; pointer-events: none; }
+
+@media (max-width: 640px) {
+  #controls { left: 12px; right: 12px; width: auto; gap: 8px; padding: 10px 12px; }
+  legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .choice { flex: 1 0 auto; text-align: center; }
+  .choice span { padding: 7px 7px; }
+}
