@@ -60,7 +60,7 @@ export function drawWings(anisotropy) {
       pen.stroke();
     };
     veins.forEach((vein) => {
-      for (let i = 0; i < 24; i++) line([vein(i / 24), vein((i + 1) / 24)], 5.5 - i * 0.15, 235);
+      for (let i = 0; i < 24; i++) line([vein(i / 24), vein((i + 1) / 24)], 3.4 - i * 0.09, 215);
     });
     for (let i = 0; i < veins.length - 1; i++) {
       const [a, b] = [veins[i], veins[i + 1]];
@@ -75,17 +75,17 @@ export function drawWings(anisotropy) {
         const s = up ? 0.36 : 0.64;
         const here = between(t, s);
         if (gap > 0.045) {
-          line([up ? a(t) : b(t), here], 2.2, 170);
-          if (before) line([before, here], 2.0, 160);
+          line([up ? a(t) : b(t), here], 1.5, 130);
+          if (before) line([before, here], 1.4, 120);
           before = here;
           up = !up;
-        } else line([p, q], 2.2, 170);
+        } else line([p, q], 1.5, 130);
         t += 0.026 + random() * 0.016 + gap * 0.12;
       }
     }
     pen.restore();
     pen.strokeStyle = 'rgb(255,0,0)';
-    pen.lineWidth = 5;
+    pen.lineWidth = 3;
     pen.stroke(path);
   });
   const texture = new CanvasTexture(canvas);

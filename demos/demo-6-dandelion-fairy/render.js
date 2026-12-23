@@ -110,8 +110,8 @@ export class NightRenderer {
       uniform sampler2D uFrom;
       uniform vec2 uTexel;
       void main() {
-        vec3 c = textureLod(uFrom, vUv, 0.0).rgb * 4.0;
-        for (int i = 0; i < 4; i++) c += textureLod(uFrom, vUv + (vec2(i & 1, i >> 1) * 2.0 - 1.0) * uTexel, 0.0).rgb;
+        vec3 c = max(textureLod(uFrom, vUv, 0.0).rgb, vec3(0.0)) * 4.0;
+        for (int i = 0; i < 4; i++) c += max(textureLod(uFrom, vUv + (vec2(i & 1, i >> 1) * 2.0 - 1.0) * uTexel, 0.0).rgb, vec3(0.0));
         outColor = vec4(min(c / 8.0, vec3(14.0)), 1.0);
       }`, this.uniforms);
     this.up = new FullscreenPass(/* glsl */ `

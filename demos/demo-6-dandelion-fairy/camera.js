@@ -39,7 +39,7 @@ export class Follower {
     else if (story.part === 'watch') {
       // Between the fairy and the seeds, for as long as both fit
       wanted.addScaledVector(story.toward, across).setY(wanted.y + 0.16);
-      if (flight.cloud.color.lengthSq() > 0) wanted.lerp(flight.cloud.place, 0.42 * min(1, story.t / 2));
+      if (flight.cloud.color.lengthSq() > 0) wanted.lerp(flight.cloud.place, 0.42 * min(1, story.t / 2) * min(1, this.zoom));
     }
     else if (story.part === 'blow') wanted.addScaledVector(story.toward, across * min(1, story.t / 1.8));
     else wanted.lerp(clock.head, across);
