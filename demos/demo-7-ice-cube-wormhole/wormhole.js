@@ -13,10 +13,11 @@ import { patternsGLSL } from './patterns.js';
 
 export const RIPPLES = 10;
 const ACROSS = 512;
-const ALONG = 3072;
+const ALONG = 3584;
+export const CHANGES = 6; // of pattern, in sight at once
 // Rows of the strip are spaced by the angle they are seen at, so that they are
 // closest together where the wall is nearest.
-const LOW = -1.25;
+const LOW = -1.535;
 const HIGH = 1.535;
 
 const rowsGLSL = /* glsl */ `
@@ -44,13 +45,14 @@ const vertexShader = /* glsl */ `
 precision highp float;
 in vec3 position;
 uniform mat4 projectionMatrix, viewMatrix;
-uniform float uMirrors, uTwist, uSpin, uS;
+uniform float uMirrors, uTwist, uSpin, uS, uAlive;
 ${pathGLSL}
 ${rowsGLSL}
 out vec3 vPlace, vAlong, vOut, vSide;
 out float vRel, vAngle;
 float radius(float s, float a) {
-  return RADIUS + 0.15 * sin(s * 0.9) + 0.13 * sin(s * 0.37 + 1.0) + 0.10 * cos(a * uMirrors) * sin(s * 0.45);
+  return RADIUS + 0.15 * sin(s * 0.9) + 0.13 * sin(s * 0.37 + 1.0) + 0.10 * cos(a * uMirrors) * sin(s * 0.45 + uAlive * 0.7)
+    + 0.17 * sin(s * 0.8 - uAlive * 1.5); // it swallows
 }
 void main() {
   vRel = rowToRel(position.y);
@@ -91,7 +93,7 @@ void main() {
   vec2 per = vec2(1.0 / wide, c * c / (RADIUS * (HIGH - LOW)));
 #ifndef PLAIN
   // Sink into the carving: follow the line of sight until it meets the raised wall.
-  float sink = DEEP * smoothstep(34.0, 14.0, vRel);
+  float sink = DEEP * smoothstep(34.0, 14.0, abs(vRel));
   if (sink > 0.001) {
     vec2 slide = vec2(dot(look, side), dot(look, along)) / max(dot(look, outward), 0.22) * per * sink;
     float before = 0.0, depth = 0.0;
@@ -127,17 +129,18 @@ void main() {
   col += min(textureLod(uAround, bounce, 2.5).rgb, 2.0) * shine;
   col += uGlow * 0.55 * pow(max(dot(bounce, normalize(along - outward * 0.35)), 0.0), 60.0);
 #endif
-  // Farther walls sink into the dark, which keeps the pale ice easy to see.
-  float haze = 1.0 - exp(-pow(max(vRel - 4.0, 0.0) / 17.0, 1.25));
+  // Farther walls deepen in colour, both ways, which keeps the pale ice easy to see.
+  float haze = 1.0 - exp(-pow(max(abs(vRel) - 5.0, 0.0) / 30.0, 1.25));
   col = mix(col, uDepths, haze);
   outColor = vec4(col, 1.0);
 }`;
 
 const stripFragment = /* glsl */ `
+#define CHANGES ${CHANGES}
 ${patternsGLSL(PALETTES.length)}
 ${rowsGLSL}
-uniform float uMirrors, uDrift, uFront;
-uniform ivec4 uShow; // pattern before and after the change, then colours before and after
+uniform float uMirrors, uDrift, uFronts[CHANGES];
+uniform ivec2 uShow[CHANGES + 1]; // pattern and colours behind the first change, then after each
 uniform vec4 uRipples[${RIPPLES}]; // across, how far ahead, age, strength
 void main() {
   float wide = RADIUS * PI / uMirrors, rel = rowToRel(vUv.y);
@@ -154,16 +157,26 @@ void main() {
     push += d / max(l, 1e-3) * lift * 0.13;
   }
   vec2 p = (spot + push) / wide + vec2(0.0, uDrift);
+  // Nothing keeps still: the strip sways between its mirrors, and a pulse runs down the hole.
+  float ahead = spot.y + uDrift * wide;
+  p += vec2(0.075 * sin(uAlive * 1.1 + p.y * 1.9) * sin(PI * vUv.x), 0.085 * sin(uAlive * 0.9 - p.y * 1.3) * cos(PI * vUv.x));
+  float pulse = pow(0.5 + 0.5 * sin(ahead * 0.62 - uAlive * 2.0 + 0.5 * cos(PI * vUv.x)), 5.0);
   vec2 w = vec2(1.0 / ${ACROSS}.0, pixel / wide);
   // A new pattern arrives behind a zigzag edge.
-  float edge = rel - uFront + 0.9 * abs(vUv.x - 0.5) + 0.25 * sin(vUv.x * 18.85);
-  bool after = edge > 0.0;
+  float edge = 1e3, zigzag = 0.9 * abs(vUv.x - 0.5) + 0.25 * sin(vUv.x * 18.85);
+  ivec2 show = uShow[0];
+  int border = show.y;
+  for (int i = 0; i < CHANGES; i++) {
+    float e = rel - uFronts[i] + zigzag;
+    if (e > 0.0) show = uShow[i + 1];
+    if (abs(e) < abs(edge)) { edge = e; border = uShow[i + 1].y; }
+  }
   float h;
-  vec3 col = pattern(after ? uShow.y : uShow.x, after ? uShow.w : uShow.z, p, w, h);
+  vec3 col = pattern(show.x, show.y, p, w, h);
   float trim = line(edge, 0.16, pixel), thread = line(abs(edge) - 0.10, 0.025, pixel);
-  col = mix(mix(col, uDarkest[uShow.w], trim), uLightest[uShow.w] * 1.3, thread);
-  h = clamp(mix(h, 0.9, trim) + wave * 0.5, 0.0, 1.0);
-  col *= 1.0 + 0.9 * wave;
+  col = mix(mix(col, uDarkest[border], trim), uLightest[border] * 1.3, thread);
+  h = clamp(mix(h, 0.9, trim) * (0.86 + 0.14 * pulse) + wave * 0.32, 0.0, 1.0);
+  col *= 0.94 + 0.42 * pulse + 0.9 * wave;
   outColor = vec4(max(col, 0.0), h);
 }`;
 
@@ -180,8 +193,8 @@ export class Wormhole {
     this.uniforms = {
       uPath: value(path.texture), uStrip: value(this.strip.texture), uAround: value(this.surroundings.texture),
       uMirrors: value(6), uTwist: value(0.05), uSpin: value(0), uS: value(0), uEye: value(new Vector3()), uGlow: value(new Vector3(1, 1, 1)), uDepths: value(new Vector3()),
-      uPalette: value(paletteTexture()), uDarkest: value(darkest), uLightest: value(lightest), uTime: value(0),
-      uDrift: value(0), uFront: value(-99), uShow: value([0, 0, 0, 0]),
+      uPalette: value(paletteTexture()), uDarkest: value(darkest), uLightest: value(lightest), uTime: value(0), uAlive: value(0),
+      uDrift: value(0), uFronts: value(new Array(CHANGES).fill(999)), uShow: value(new Int32Array((CHANGES + 1) * 2)),
       uRipples: value(Array.from({ length: RIPPLES }, () => new Vector4(0, 0, 0, 0))),
     };
     this.painter = new FullscreenPass(stripFragment, this.uniforms);
@@ -190,8 +203,8 @@ export class Wormhole {
       mesh.frustumCulled = false;
       return mesh;
     };
-    this.mesh = wall(tube(192, 420), {});
-    this.plain = new Scene().add(wall(tube(72, 200), { PLAIN: '' }));
+    this.mesh = wall(tube(192, 560), {});
+    this.plain = new Scene().add(wall(tube(72, 280), { PLAIN: '' }));
   }
 
   /** Paints the strip, then the surroundings as seen from `middle`. */

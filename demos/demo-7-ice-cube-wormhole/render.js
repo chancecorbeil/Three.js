@@ -1,7 +1,7 @@
 // Draws a frame: the strip of pattern, the surroundings for the ice to bend,
 // the walls with the ice and water in front, then a little glow.
 
-import { HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix3, Scene, Vector2, Vector3, WebGLRenderTarget } from 'three';
+import { Color, HalfFloatType, LinearFilter, LinearMipmapLinearFilter, Matrix3, Scene, Vector2, Vector3, WebGLRenderTarget } from 'three';
 import { FullscreenPass } from '../../shared/fullscreen.js';
 import { blurGLSL, finishGLSL } from '../../shared/glsl.js';
 import { noiseTexture } from './ice-glsl.js';
@@ -11,6 +11,7 @@ import { Wormhole } from './wormhole.js';
 export class WormholeRenderer {
   constructor(renderer, path) {
     this.renderer = renderer;
+    this.depths = new Color();
     renderer.sortObjects = false;
     this.wormhole = new Wormhole(renderer, path);
     this.uniforms = Object.assign(this.wormhole.uniforms, {
@@ -63,6 +64,7 @@ export class WormholeRenderer {
   render(camera) {
     const { renderer, uniforms } = this;
     this.wormhole.update(renderer, uniforms.uMiddle.value);
+    renderer.setClearColor(this.depths.setRGB(...uniforms.uDepths.value.toArray()));
     renderer.setRenderTarget(this.main);
     renderer.render(this.scene, camera);
     this.brightest.render(renderer, this.glow);

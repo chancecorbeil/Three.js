@@ -184,7 +184,7 @@ export class Ice {
         this.onSplash(Math.atan2(d.y, d.x), d.z, Math.min(1, d.r * 11));
       }
     }
-    this.drops = drops.filter((d) => !d.gone && d.z > -2);
+    this.drops = drops.filter((d) => !d.gone && d.z > -22);
   }
 
   /** Where a drip is, from the middle of its cube, in the hole's own directions. */
@@ -233,7 +233,7 @@ export class Ice {
       iPlace.setXYZW(i, at.x, at.y, at.z, reach);
       iTurn.setXYZW(i, turn.x, turn.y, turn.z, turn.w);
       iShape.setXYZW(i, ...sides, Math.min(round, Math.min(...sides) * 0.98));
-      iState.setXYZW(i, melt, smooth(0.30, 0.0, cube.melt), cube.seed, 1 - Math.exp(-((Math.max(cube.z - 12, 0) / 26) ** 1.5)));
+      iState.setXYZW(i, melt, smooth(0.30, 0.0, cube.melt), cube.seed, 1 - Math.exp(-((Math.max(cube.z - 12, 0) / 34) ** 1.4)));
       iPipe.setXYZ(i, spot.place.x, spot.place.y, spot.place.z);
       iAxis.setXYZ(i, spot.along.x, spot.along.y, spot.along.z);
     });
