@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fuzzy frog world</title>
+    <meta name="description" content="A white cat lounges in a land of pink fur while orange frogs hop about and eat each other. The biggest one has its eye on the cat." />
+    <meta name="date" content="2026-12-23" />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <canvas id="view" tabindex="0" aria-label="A land covered in pink fur under milky fog. A white long-haired cat lies in the middle while orange frogs hop around it. Now and then one frog eats another and grows. When a frog is bigger than the cat, it eats the cat and grows long orange hair. Drag or use the arrow keys to look around, scroll or use plus and minus to zoom, click a frog to make it hungry, click the cat to stroke it, or press Enter to feed the biggest frog."></canvas>
+    <p id="message" role="status">Combing the hills</p>
+    <form id="controls" aria-label="World" hidden>
+      <label class="slide">Frogs <input id="frogs" type="range" min="2" max="14" step="1" value="8" /></label>
+      <label class="slide">Appetite <input id="appetite" type="range" min="0" max="5" step="0.1" value="1" /></label>
+      <label class="slide">Fur <input id="fur" type="range" min="0.35" max="2" step="0.05" value="1" /></label>
+      <label class="slide">Fog <input id="fog" type="range" min="0.2" max="2.2" step="0.05" value="1" /></label>
+      <div class="buttons">
+        <button id="feed" type="button">Feed a frog</button>
+        <button id="again" type="button" class="quiet">Start again</button>
+      </div>
+    </form>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
