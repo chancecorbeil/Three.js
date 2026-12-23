@@ -3,12 +3,11 @@
 // every other time, as the mirrors in a kaleidoscope do. So a pattern may do
 // what it likes at the sides of its strip and will still join up.
 //
-//   p  the place: x from 0 to 1 across the strip, y along the hole
+//   p  the place: x across the strip, y along the hole. The pattern slides
+//      sideways behind the mirrors, so x can be anything, and must not matter
+//      beyond where it is between two even numbers
 //   w  the size of one pixel there, to keep far edges from flickering
 //   h  returned: how raised the wall is, 0 to 1
-//
-// The middle of most shapes lies on a mirror (x is 0 or 1), so anything that
-// should stay whole there may only move along the hole, grow, or turn.
 
 const helpers = /* glsl */ `
 uniform sampler2D uPalette;
@@ -57,7 +56,7 @@ const list = [
     for (int i = 0; i < 7; i++) {
       float age = 6.0 - float(i) + part, one = born - 6.0 + float(i), odd = mod(one, 2.0);
       float size = 0.155 * age * (1.0 + 0.04 * sin(t * 6.0 - age * 1.5)), n = mod(one, 3.0) < 0.5 ? 6.0 : 12.0;
-      float d = star(turned((odd - 0.5) * t * 1.6) * c, n, size, (n < 7.0 ? 0.62 : 0.70) + 0.07 * sin(t * 4.0 + one));
+      float d = star(turned((odd - 0.5) * t * 2.6) * c, n, size, (n < 7.0 ? 0.62 : 0.70) + 0.07 * sin(t * 4.0 + one));
       float there = smoothstep(6.8, 6.1, age), in_ = inside(d, W) * there;
       col *= mix(1.0, 0.55, smoothstep(0.09, 0.0, d) * (1.0 - in_) * there);
       vec3 paint = pal(one * 0.1667 + k * 0.5) * (0.72 + 0.5 * smoothstep(0.0, -0.22, d));
@@ -73,12 +72,12 @@ const list = [
     h = 0.0;
     for (int i = 0; i < 5; i++) {
       float j = first + float(i);
-      vec2 q = vec2(mod(j, 2.0) < 0.5 ? p.x : p.x - 1.0, p.y - j * ROW);
+      vec2 q = vec2(mod(p.x - mod(j, 2.0) + 1.0, 2.0) - 1.0, p.y - j * ROW);
       float d = length(q);
       if (d > 1.0) continue;
       float k = hash(vec2(mod(j, 64.0), 3.0)), a = atan(q.x, q.y), wave = 0.5 + 0.5 * sin(t * 4.5 - j * 0.9);
       // A shiver runs down the feathers. The eyes look up and down, widen, and blink.
-      float gaze = 0.075 * sin(t * 2.3 + k * 6.3) * smoothstep(-0.3, 0.4, sin(t * 0.9 + k * 20.0));
+      float gaze = 0.10 * sin(t * 2.3 + k * 6.3) * smoothstep(-0.3, 0.4, sin(t * 0.9 + k * 20.0));
       float turnOf = fract(t * 0.55 + k * 3.0), shut = smoothstep(0.0, 0.05, turnOf) * smoothstep(0.17, 0.09, turnOf);
       a += 0.055 * sin(d * 7.0 - t * 6.0 + j) * sign(a);
       float barb = 0.5 + 0.5 * sin(a * 46.0 + (d * 9.0 - t * 3.0) * sign(a));
@@ -103,7 +102,7 @@ const list = [
   ['Lace', /* glsl */ `
     float t = uAlive * 0.22, W = length(w), scale = 1.0, trap = 9.0, ring = 9.0;
     vec2 z = p;
-    float s = 1.17 + 0.13 * sin(t * 2.6 - p.y * 0.8) + 0.03 * sin(t * 7.0 + p.y * 2.0); // the cells swell in turn
+    float s = 1.18 + 0.17 * sin(t * 2.6 - p.y * 0.8) + 0.03 * sin(t * 7.0 + p.y * 2.0); // the cells swell in turn
     for (int i = 0; i < 7; i++) {
       z = -1.0 + 2.0 * fract(0.5 * z + 0.5);
       float r2 = dot(z, z), k = s / r2;
@@ -114,11 +113,11 @@ const list = [
     }
     float d = 0.25 * abs(z.y) / scale;
     float fine = clamp(1.3 - W * scale * 0.16, 0.0, 1.0);
-    float tone = 0.11 * log2(scale) + 0.5 * sqrt(trap) - t * 0.9;
+    float tone = 0.11 * log2(scale) + 0.5 * sqrt(trap) - t * 0.32;
     vec3 col = pal(mix(0.15 * p.y, tone, 0.35 + 0.65 * fine));
-    col *= mix(0.7, 0.35 + 0.95 * smoothstep(0.0, 0.05, d), fine);
+    col *= mix(0.7, 0.30 + 0.62 * smoothstep(0.0, 0.05, d), fine);
     // Rings of light spread through every cell.
-    col *= 1.0 + 0.45 * fine * smoothstep(0.55, 1.0, sin(sqrt(trap) * 9.0 - t * 9.0));
+    col *= 1.0 + 0.30 * fine * smoothstep(0.55, 1.0, sin(sqrt(trap) * 9.0 - t * 9.0));
     col = mix(col, DARK, 0.75 * fine * smoothstep(0.10, 0.0, trap));
     col = mix(col, LIGHT, line(d, 0.0055, W * 0.6) * mix(0.4, 1.0, fine));
     h = 0.5 + 0.4 * fine * (smoothstep(0.03, 0.0, d) - 0.6 * smoothstep(0.0, 0.10, d));`],
@@ -128,7 +127,7 @@ const list = [
     float swell = 0.55 + 0.45 * sin(t * 2.2 - id.y * 1.1 + id.x * 1.7);
     float r = length(q), R = 0.97, u = min(r / R, 1.0);
     float zoom = mix(1.0, 0.34 + 0.66 * u * u, swell);
-    vec2 c = turned(1.5 * sin(t * 1.3 - id.y * 0.6) * (1.0 - u) * (1.0 - u) * (3.0 - 2.0 * (1.0 - u))) * q * zoom * 4.0; // wrung back and forth
+    vec2 c = turned(2.6 * sin(t * 1.3 - id.y * 0.6) * (1.0 - u) * (1.0 - u) * (3.0 - 2.0 * (1.0 - u))) * q * zoom * 4.0; // wrung back and forth
     float W = length(w) * 4.0 * zoom;
     vec2 s = sin(c * PI) / max(PI * W, 0.02);
     float check = clamp(s.x, -1.0, 1.0) * clamp(s.y, -1.0, 1.0) * 0.5 + 0.5;
@@ -169,7 +168,7 @@ const list = [
     h = 0.08 + 0.1 * leaf;
     // Petals open from the middle without end, swaying, and the oldest melt away.
     float now = t * 1.5 + k * 5.0, born = floor(now), part = now - born;
-    float sway = 0.22 * sin(t * 5.0 - r * 3.0 + k * 6.0) * r;
+    float sway = 0.36 * sin(t * 5.0 - r * 3.0 + k * 6.0) * r;
     for (int i = 0; i < 7; i++) {
       float age = 6.0 - float(i) + part, one = born - 6.0 + float(i);
       float a = atan(c.y, c.x) + sway * (mod(one, 2.0) - 0.3) + one * PI / 6.0 + t * 0.35;
@@ -190,8 +189,8 @@ const list = [
     col = mix(col, LIGHT, inside(heart, W));
     h = mix(h, 1.0, inside(heart, W * 2.0));`],
   ['Zigzag', /* glsl */ `
-    float t = uAlive * 0.40, slope = 1.0 + 0.75 * sin(t * 1.5 + p.y * 0.25);
-    float y = p.y * 1.25 + slope * p.x, W = length(w * vec2(slope, 1.25)), id = floor(y), f = y - id;
+    float t = uAlive * 0.40, slope = 1.0 + 1.0 * sin(t * 1.5 + p.y * 0.25);
+    float y = p.y * 1.25 + slope * abs(mod(p.x + 1.0, 2.0) - 1.0), W = length(w * vec2(slope, 1.25)), id = floor(y), f = y - id;
     float kind = mod(id, 4.0), k = id * 0.219 + t * 0.10;
     vec3 col;
     h = 0.35;

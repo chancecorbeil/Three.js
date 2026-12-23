@@ -29,7 +29,7 @@ function start() {
   /** A ring that spreads over the walls, mirrored like everything on them. */
   const ripple = (around, ahead, strength) => {
     const n = uniforms.uMirrors.value;
-    const across = ((around + uniforms.uTwist.value * ahead + uniforms.uSpin.value) * n) / Math.PI;
+    const across = ((around + uniforms.uTwist.value * ahead + uniforms.uSpin.value + 0.6 * Math.sin((state.s + ahead) * 0.19 - state.alive * 0.65)) * n) / Math.PI;
     const x = Math.abs((((across + 1) % 2) + 2) % 2 - 1);
     latest = (latest + 1) % RIPPLES;
     ripples[latest].set(x, ahead, 0, strength);
@@ -81,13 +81,13 @@ function start() {
     const still = calm.matches;
     hands.update(step);
     state.time += step * (still ? 0.3 : 1);
-    state.alive += step * state.lively * (still ? 0.25 : 1);
+    state.alive += step * state.lively * 1.6 * (still ? 0.25 : 1);
     state.pace += (state.falling * (still ? 0.25 : 1) - state.pace) * Math.min(1, step * 1.5);
     state.bend += (state.turns - state.bend) * Math.min(1, step * 1.2);
     const fallen = state.pace * step;
     state.s += fallen;
     state.drift += fallen * (1 - FLOW);
-    state.spin += step * (still ? 0.01 : 0.045) + fallen * uniforms.uTwist.value;
+    state.spin += step * (still ? 0.01 : 0.07 * state.lively) + fallen * uniforms.uTwist.value;
     journey.update(step, fallen * (1 - FLOW));
     path.update(state.s, state.bend);
     ice.update(step, state.time, state.melting, state.pace);

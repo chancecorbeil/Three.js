@@ -143,7 +143,7 @@ export class Ice {
       a.y += a.vy * step;
       a.z = Math.max(2.4, a.z + a.vz * step);
       const out = Math.hypot(a.x, a.y);
-      const most = RADIUS - 0.35 - mine * 1.6;
+      const most = RADIUS - 0.5 - mine * 1.55;
       if (out > most) {
         a.x *= most / out;
         a.y *= most / out;
